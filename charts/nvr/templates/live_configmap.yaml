@@ -53,7 +53,7 @@ data:
     paths:
       {{- range $i, $inst := .Values.instances }}
       {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
-      {{ $inst.name }}:
+      {{ include "nvr.live.instancePath" (dict "root" $ "inst" $inst) }}:
         source: udp+mpegts://0.0.0.0:{{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
       {{- end }}
       {{- end }}

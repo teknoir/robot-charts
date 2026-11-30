@@ -169,11 +169,11 @@ The optional `live` feature adds a live view of each NVR instance, with the dete
 When it is enabled, the chart appends a branch to every live instance's pipeline. The branch copies the frames, so the
 boxes never reach the MQTT JPEGs or the recordings, draws boxes and labels (`nvdsosd`), scales, encodes H.264 and sends
 MPEG-TS over UDP to the relay `<release>-live`. The relay (mediamtx) serves every live instance as a path named after
-the instance:
+its camera id (see "The relay path" below):
 
-- RTSP: `rtsp://<release>-live.<namespace>:8554/<instance>`
-- WebRTC (WHEP): `http://<release>-live.<namespace>:8889/<instance>/whep`, ICE over TCP on 8189
-- LL-HLS: `http://<release>-live.<namespace>:8888/<instance>/index.m3u8` (when `hls.enabled`)
+- RTSP: `rtsp://<release>-live.<namespace>:8554/<path>`
+- WebRTC (WHEP): `http://<release>-live.<namespace>:8889/<path>/whep`, ICE over TCP on 8189
+- LL-HLS: `http://<release>-live.<namespace>:8888/<path>/index.m3u8` (when `hls.enabled`)
 
 UDP is fire-and-forget: a missing or stopped relay never blocks or fails the NVR pipeline.
 
@@ -245,7 +245,7 @@ live:
     metricsAllowFrom: []
 ```
 
-Each instance may override two of those keys:
+Each instance may override three of those keys:
 
 ```yaml
 instances:
@@ -253,9 +253,18 @@ instances:
     live:
       enabled: true   # when the key is present it wins over the top-level live.enabled
       port: 9100      # UDP port; defaults to live.basePort + the instance's position in `instances`
+      path: camera-a  # relay path (camera id in the platform); see below
 ```
 
 An instance is live when its effective `live.enabled` is true. The relay runs when at least one instance is live.
+
+**The relay path:** the live relay path of an instance is the camera id the platform knows, so the cloud addresses the
+stream as `<device>/<camera>`: it is the instance's `live.path` when set and non-empty, else the `id` of the instance's
+first peripheral (`camera.peripherals`), else the id of the first `defaults.camera.peripherals` entry, else the instance
+name. The result must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$` or the render fails with `nvr: instance <instance>:
+live path "<path>" must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`, and two live instances with the same path fail the
+render with `nvr: live path <path> is used by instances <first> and <second>`. The same path is the mediamtx path, the
+RTSP/WebRTC/HLS URL path and `LIVE_PATH`.
 
 **dGPU or Jetson:** set `live.platform` to match the NVR image. `dgpu` (x86 NVIDIA GPU, DeepStream 8, `ds8.0-gst1.26.8`)
 encodes with `tuning-info-id=3 preset-id=1`; `jetson` (Jetson Orin, DeepStream 7.1, `ds7-gst1.24.7-l4t`) encodes with
@@ -276,7 +285,7 @@ streams the live branch at `idleFPS` frames per second while nobody watches, at 
 The chart gives such an instance these environment variables (older images ignore them):
 
 - `LIVE_METRICS_URL`: `http://<release>-live.<namespace>.svc.cluster.local:<metricsPort>/metrics`
-- `LIVE_PATH`: the relay path (the instance name)
+- `LIVE_PATH`: the relay path (the camera id, see "The relay path")
 - `LIVE_IDLE_FPS`, `LIVE_IDLE_AFTER_SEC`, `LIVE_POLL_SEC`: from `live.onDemand`
 
 The relay allows `api` only from localhost and reads of `/metrics` from `live.relay.metricsAllowFrom` (`[]`, any source in
@@ -286,9 +295,9 @@ the cluster).
 ports with `tnctl`:
 
 ```bash
-tnctl port-forward <device> 8554:<rtsp-service-id>      # then: vlc rtsp://127.0.0.1:8554/<instance>
+tnctl port-forward <device> 8554:<rtsp-service-id>      # then: vlc rtsp://127.0.0.1:8554/<path>
 tnctl port-forward <device> 8889:<webrtc-service-id>    # and, for WebRTC media:
-tnctl port-forward <device> 8189:<ice-service-id>       # local port must be 8189; then open http://localhost:8889/<instance>/
+tnctl port-forward <device> 8189:<ice-service-id>       # local port must be 8189; then open http://localhost:8889/<path>/
 ```
 
 The tunnel services (`ztna.teknoir.org/services`) for `<release>-live.<namespace>` ports 8554/8889/8189 are registered by

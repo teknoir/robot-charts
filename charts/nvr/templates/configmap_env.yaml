@@ -72,7 +72,7 @@ data:
   GST_PIPELINE: "{{- $pipeline -}}"
 {{- if $onDemand }}
   LIVE_METRICS_URL: "http://{{ $liveHost }}:{{ int $.Values.live.relay.metricsPort }}/metrics"
-  LIVE_PATH: "{{ $inst.name }}"
+  LIVE_PATH: "{{ include "nvr.live.instancePath" (dict "root" $ "inst" $inst) }}"
   LIVE_IDLE_FPS: "{{ $.Values.live.onDemand.idleFPS }}"
   LIVE_IDLE_AFTER_SEC: "{{ $.Values.live.onDemand.idleAfterSec }}"
   LIVE_POLL_SEC: "{{ $.Values.live.onDemand.pollSec }}"

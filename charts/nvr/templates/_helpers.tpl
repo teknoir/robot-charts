@@ -42,6 +42,57 @@ Context: dict "root" $ "instance" <instance> "index" <int>.
 {{- printf "%d" $port -}}
 {{- end -}}
 
+{{/*
+Relay path (camera id in the platform) of one instance: its live.path when set and non-empty, else the id of its first
+peripheral, else the id of the first default peripheral, else the instance name. The path must match
+^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ so the cloud can address <device>/<path>.
+Context: dict "root" $ "inst" <instance>.
+*/}}
+{{- define "nvr.live.instancePath" -}}
+{{- $inst := .inst -}}
+{{- $path := "" -}}
+{{- if and $inst (kindIs "map" $inst.live) -}}
+{{- if hasKey $inst.live "path" -}}
+{{- $path = toString (default "" $inst.live.path) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (not $path) (kindIs "map" $inst) -}}
+{{- if kindIs "map" $inst.camera -}}
+{{- $path = include "nvr.live.firstPeripheralId" (index $inst.camera "peripherals") -}}
+{{- end -}}
+{{- end -}}
+{{- if not $path -}}
+{{- if kindIs "map" .root.Values.defaults -}}
+{{- if kindIs "map" .root.Values.defaults.camera -}}
+{{- $path = include "nvr.live.firstPeripheralId" (index .root.Values.defaults.camera "peripherals") -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if not $path -}}
+{{- $path = toString (default "" $inst.name) -}}
+{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$" $path) -}}
+{{- fail (printf "nvr: instance %s: live path \"%s\" must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$" $inst.name $path) -}}
+{{- end -}}
+{{- $path -}}
+{{- end -}}
+
+{{/*
+Id of the first peripheral that has one: prints the id of the first entry of a peripheral list with a non-empty id,
+nothing when the list is missing or has no id. Context: the peripheral list.
+*/}}
+{{- define "nvr.live.firstPeripheralId" -}}
+{{- if kindIs "slice" . -}}
+{{- $id := "" -}}
+{{- range . -}}
+{{- if and (not $id) (kindIs "map" .) -}}
+{{- $id = toString (default "" (index . "id")) -}}
+{{- end -}}
+{{- end -}}
+{{- $id -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Whether any instance is live: true/false. Context: root ($). */}}
 {{- define "nvr.live.anyEnabled" -}}
 {{- $any := false -}}
@@ -65,6 +116,22 @@ Fails the render when two live instances send to the same UDP port. Context: roo
 {{- fail (printf "nvr: live UDP port %s is used by instances %s and %s" $port (index $seen $port) $inst.name) -}}
 {{- end -}}
 {{- $_ := set $seen $port $inst.name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fails the render when two live instances share a relay path. Context: root ($). Prints nothing on success.
+*/}}
+{{- define "nvr.live.validatePaths" -}}
+{{- $seen := dict -}}
+{{- range $i, $inst := .Values.instances -}}
+{{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" -}}
+{{- $path := include "nvr.live.instancePath" (dict "root" $ "inst" $inst) -}}
+{{- if hasKey $seen $path -}}
+{{- fail (printf "nvr: live path %s is used by instances %s and %s" $path (index $seen $path) $inst.name) -}}
+{{- end -}}
+{{- $_ := set $seen $path $inst.name -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

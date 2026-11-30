@@ -8,14 +8,15 @@
 * Live video with detections is served by the relay {{ $relay }}:
 {{- range $i, $inst := .Values.instances }}
 {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+{{- $path := include "nvr.live.instancePath" (dict "root" $ "inst" $inst) -}}
 {{- if $live.relay.rtsp.enabled }}
-*   {{ $inst.name }} RTSP:   rtsp://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.rtsp.port }}/{{ $inst.name }}
+*   {{ $inst.name }} RTSP:   rtsp://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.rtsp.port }}/{{ $path }}
 {{- end }}
 {{- if $live.relay.webrtc.enabled }}
-*   {{ $inst.name }} WebRTC: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.webrtc.port }}/{{ $inst.name }}/whep
+*   {{ $inst.name }} WebRTC: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.webrtc.port }}/{{ $path }}/whep
 {{- end }}
 {{- if $live.relay.hls.enabled }}
-*   {{ $inst.name }} LL-HLS: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.hls.port }}/{{ $inst.name }}/index.m3u8
+*   {{ $inst.name }} LL-HLS: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.hls.port }}/{{ $path }}/index.m3u8
 {{- end }}
 {{- end }}
 {{- end }}
