@@ -581,9 +581,10 @@ tests:
           path: data.LIVE_PATH
           value: camera-99
 
-  - it: falls back to the first default peripheral id when the instance lists no peripherals
-    template: templates/configmap_env.yaml
-    documentIndex: 0
+  # The defaults' peripherals are not a path source: device-controller derives the path from the instance alone, and
+  # two instances without their own peripherals would otherwise share the default id and fail the render.
+  - it: uses the instance names, not the default peripheral id, for instances without their own peripherals
+    template: templates/live_configmap.yaml
     set:
       live.enabled: true
       defaults.camera.peripherals:
@@ -593,11 +594,34 @@ tests:
         - name: cam-a
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
-            peripherals: []
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
     asserts:
-      - equal:
-          path: data.LIVE_PATH
-          value: edge-cam-1
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-b:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: edge-cam-1
+
+  - it: fails the render on a numeric peripheral id and asks to quote it
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: 1000000
+                name: x
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance cam-a: the first peripheral id must be a string \(quote it\)'
 
   - it: falls back to the instance name when there is no peripheral id at all
     template: templates/configmap_env.yaml

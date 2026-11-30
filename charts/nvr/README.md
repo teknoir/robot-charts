@@ -260,14 +260,14 @@ An instance is live when its effective `live.enabled` is true. The relay runs wh
 
 **The relay path:** the live relay path of an instance is the camera id the platform knows, so the cloud addresses the
 stream as `<device>/<camera>`: it is the instance's `live.path` when set and non-empty, else the `id` of the instance's
-first peripheral (`camera.peripherals`), else the id of the first `defaults.camera.peripherals` entry, else the instance
-name. The result must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$` or the render fails with `nvr: instance <instance>:
+first `camera.peripherals` entry, else the instance name. `defaults.camera.peripherals` is not used (device-controller
+derives the same path from the instance alone). A numeric id fails the render: quote it. The result must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$` or the render fails with `nvr: instance <instance>:
 live path "<path>" must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`, and two live instances with the same path fail the
 render with `nvr: live path <path> is used by instances <first> and <second>`. The same path is the mediamtx path, the
 RTSP/WebRTC/HLS URL path and `LIVE_PATH`.
 
 **dGPU or Jetson:** set `live.platform` to match the NVR image. `dgpu` (x86 NVIDIA GPU, DeepStream 8, `ds8.0-gst1.26.8`)
-encodes with `tuning-info-id=3 preset-id=1`; `jetson` (Jetson Orin, DeepStream 7.1, `ds7-gst1.24.7-l4t`) encodes with
+encodes with `tuning-info-id=3 preset-id=1`; `jetson` (Jetson Orin, DeepStream 7.1, image `ghcr.io/teknoir/nvr-l4t`) encodes with
 `preset-level=1 maxperf-enable=true`. Any other value fails the render.
 
 **The tee:** the appended branch starts with `<live.tee>.`, so the pipeline must have an element named `live.tee`
