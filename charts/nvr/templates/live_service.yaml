@@ -1,0 +1,52 @@
+{{- include "nvr.live.validatePorts" $ -}}
+{{- if eq (include "nvr.live.anyEnabled" $) "true" }}
+{{- $relay := include "nvr.live.relayName" $ }}
+{{- $live := .Values.live }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $relay }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $relay }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ $relay }}
+  ports:
+    {{- if $live.relay.rtsp.enabled }}
+    - name: rtsp
+      port: {{ int $live.relay.rtsp.port }}
+      targetPort: {{ int $live.relay.rtsp.port }}
+      protocol: TCP
+    {{- end }}
+    {{- if $live.relay.webrtc.enabled }}
+    - name: webrtc
+      port: {{ int $live.relay.webrtc.port }}
+      targetPort: {{ int $live.relay.webrtc.port }}
+      protocol: TCP
+    - name: ice-tcp
+      port: {{ int $live.relay.webrtc.iceTCPPort }}
+      targetPort: {{ int $live.relay.webrtc.iceTCPPort }}
+      protocol: TCP
+    {{- end }}
+    {{- if $live.relay.hls.enabled }}
+    - name: hls
+      port: {{ int $live.relay.hls.port }}
+      targetPort: {{ int $live.relay.hls.port }}
+      protocol: TCP
+    {{- end }}
+    - name: metrics
+      port: {{ int $live.relay.metricsPort }}
+      targetPort: {{ int $live.relay.metricsPort }}
+      protocol: TCP
+    {{- range $i, $inst := .Values.instances }}
+    {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+    - name: in-{{ $i }}
+      port: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
+      targetPort: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
+      protocol: UDP
+    {{- end }}
+    {{- end }}
+{{- end }}

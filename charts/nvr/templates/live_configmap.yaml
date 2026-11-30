@@ -1,0 +1,60 @@
+{{- if eq (include "nvr.live.anyEnabled" $) "true" }}
+{{- $relay := include "nvr.live.relayName" $ }}
+{{- $live := .Values.live }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $relay }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $relay }}
+  annotations:
+    {{- toYaml .Values.defaults.annotations | nindent 4 }}
+data:
+  mediamtx.yml: |
+    logLevel: info
+    authInternalUsers:
+      - user: any
+        pass:
+        ips: []
+        permissions:
+          - action: read
+      - user: any
+        pass:
+        ips: ['127.0.0.1', '::1']
+        permissions:
+          - action: api
+      - user: any
+        pass:
+        ips: {{ if $live.relay.metricsAllowFrom }}[{{ range $i, $ip := $live.relay.metricsAllowFrom }}{{ if $i }}, {{ end }}{{ squote $ip }}{{ end }}]{{ else }}[]{{ end }}
+        permissions:
+          - action: metrics
+    api: false
+    metrics: true
+    metricsAddress: :{{ int $live.relay.metricsPort }}
+    rtsp: {{ $live.relay.rtsp.enabled }}
+    rtspTransports: [tcp]
+    rtspAddress: :{{ int $live.relay.rtsp.port }}
+    rtmp: false
+    srt: false
+    moq: false
+    hls: {{ $live.relay.hls.enabled }}
+    hlsAddress: :{{ int $live.relay.hls.port }}
+    hlsVariant: lowLatency
+    hlsSegmentDuration: 1s
+    hlsPartDuration: 200ms
+    webrtc: {{ $live.relay.webrtc.enabled }}
+    webrtcAddress: :{{ int $live.relay.webrtc.port }}
+    webrtcLocalUDPAddress: ''
+    webrtcLocalTCPAddress: :{{ int $live.relay.webrtc.iceTCPPort }}
+    webrtcIPsFromInterfaces: false
+    webrtcAdditionalHosts: {{ if $live.relay.webrtc.additionalHosts }}{{ toJson $live.relay.webrtc.additionalHosts }}{{ else }}[]{{ end }}
+    paths:
+      {{- range $i, $inst := .Values.instances }}
+      {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+      {{ $inst.name }}:
+        source: udp+mpegts://0.0.0.0:{{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
+      {{- end }}
+      {{- end }}
+{{- end }}

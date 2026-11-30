@@ -1,6 +1,10 @@
 # Example for minimal configuration
 instances:
   - name: camera-default-name
+    # Every instance may opt in or out of live video (see `live` below):
+    #   live:
+    #     enabled: true      # when the key is present it wins over the top-level live.enabled
+    #     port: 9000         # UDP port; defaults to live.basePort + the instance's position in `instances`
 
 # Values possible for Teknoir AI NVRs
 defaults:
@@ -127,3 +131,76 @@ defaults:
     site: "interior"
     zone: "test"
     group: "poc"
+
+# Live video with detections (optional).
+# When enabled, the chart appends a branch to every instance's pipeline: it copies the frames (the boxes never reach the
+# MQTT JPEGs or the recordings), draws boxes and labels (nvdsosd), scales, encodes H.264 and sends MPEG-TS over UDP to
+# the relay "<release>-live". The relay (mediamtx) serves every instance as a path named after the instance:
+#   RTSP  rtsp://<release>-live.<namespace>:8554/<instance>
+#   WebRTC (WHEP) http://<release>-live.<namespace>:8889/<instance>/whep, ICE over TCP on 8189
+#   LL-HLS http://<release>-live.<namespace>:8888/<instance>/index.m3u8 (when hls.enabled)
+# UDP is fire-and-forget: a missing or stopped relay never blocks or fails the NVR pipeline.
+live:
+  enabled: false
+  onDemand:
+    # Stream the live branch at full rate only while the relay has viewers (needs an NVR image with the live controller;
+    # older images ignore these variables and stream at full rate).
+    enabled: true
+    # Frames per second while nobody watches (keeps the relay path ready so viewers are counted). Minimum 0.2.
+    idleFPS: 1
+    # Seconds without viewers before going back to idleFPS.
+    idleAfterSec: 10
+    # Seconds between reads of the relay metrics.
+    pollSec: 1
+  # Encoder family of the NVR image: dgpu (x86 NVIDIA GPU, DeepStream 8) or jetson (Jetson Orin, DeepStream 7.1).
+  platform: dgpu
+  # Name of the tee in the instance pipeline the branch hangs off. The Teknoir pipelines name it src_0.
+  tee: src_0
+  # Leaky queue: a slow encoder drops live frames instead of slowing the other branches.
+  queueBuffers: 4
+  osd:
+    # Draw boxes and labels on the live video.
+    enabled: true
+    displayText: true
+  width: 1280
+  height: 720
+  # Bits per second, constant bit rate.
+  bitrate: 2500000
+  # Key frame every N frames: a new viewer waits at most this long for the first picture.
+  keyframeInterval: 15
+  # Extra encoder properties appended after the chart's own, e.g. "qp-range=10,40:10,40:-1,-1".
+  encoderExtraProperties: ""
+  # Instance i (position in `instances`, from 0) sends to UDP port basePort + i, unless it sets live.port.
+  basePort: 9000
+  relay:
+    image:
+      repository: docker.io/bluenviron/mediamtx
+      tag: "1.21.4@sha256:c730bccdbc8739f8f0c13cefe9bea8b61926f599b88fa4d0d229baa91846c7bc"
+      pullPolicy: IfNotPresent
+    # Empty: defaults.nodeSelector.
+    nodeSelector: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+    rtsp:
+      enabled: true
+      port: 8554
+    webrtc:
+      enabled: true
+      port: 8889
+      # ICE over TCP on one port, so WebRTC also works through a single TCP port forward.
+      iceTCPPort: 8189
+      # Extra ICE host candidates. 127.0.0.1 makes WebRTC work through `tnctl port-forward <device> 8189:<service-id>`.
+      additionalHosts:
+        - 127.0.0.1
+    hls:
+      enabled: false
+      port: 8888
+    metricsPort: 9998
+    # Sources allowed to read /metrics (readers per path, used by the NVR to stream at full rate only while someone
+    # watches). Empty = any source in the cluster: the data is read-only.
+    metricsAllowFrom: []

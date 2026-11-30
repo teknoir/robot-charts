@@ -15,7 +15,7 @@ metadata:
   name: nvr
   namespace: default
 spec:
-  repo: https://teknoir.github.io/nvr-helm
+  repo: https://teknoir.github.io/robot-charts
   chart: nvr
   targetNamespace: default
   valuesContent: |-
@@ -39,11 +39,11 @@ spec:
       videoStoragePath: /opt/teknoir/video/segments
       # This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
       image:
-        repository: us-docker.pkg.dev/teknoir/gcr.io/nvr
-        # Overrides the image tag whose default is "ds7-gst1.24.7".
-        # ds7-gst1.24.7: Nvidia Ada Lovelace GPU on AMD64
+        repository: ghcr.io/teknoir/nvr
+        # Overrides the image tag whose default is "ds8.0-gst1.26.8" for Nvidia Ada Lovelace and Blackwell GPU on AMD64.
+        # ds7.1-gst1.24.12: Nvidia Ada Lovelace and Blackwell GPU on AMD64
         # ds7-gst1.24.7-l4t: Nvidia Orin(tegra) on ARM64
-        tag: ds7-gst1.24.7
+        tag: ds8.0-gst1.26.8
       # Set the log level for the nvr
       # - DEBUG
       # - INFO
@@ -121,7 +121,7 @@ metadata:
   name: nvr
   namespace: default
 spec:
-  repo: https://teknoir.github.io/nvr-helm
+  repo: https://teknoir.github.io/robot-charts
   chart: nvr
   targetNamespace: default
   valuesContent: |-
@@ -162,14 +162,146 @@ spec:
             display-font-size=25
 ```
 
+## Live video with detections
+
+The optional `live` feature adds a live view of each NVR instance, with the detection boxes drawn on it.
+
+When it is enabled, the chart appends a branch to every live instance's pipeline. The branch copies the frames, so the
+boxes never reach the MQTT JPEGs or the recordings, draws boxes and labels (`nvdsosd`), scales, encodes H.264 and sends
+MPEG-TS over UDP to the relay `<release>-live`. The relay (mediamtx) serves every live instance as a path named after
+the instance:
+
+- RTSP: `rtsp://<release>-live.<namespace>:8554/<instance>`
+- WebRTC (WHEP): `http://<release>-live.<namespace>:8889/<instance>/whep`, ICE over TCP on 8189
+- LL-HLS: `http://<release>-live.<namespace>:8888/<instance>/index.m3u8` (when `hls.enabled`)
+
+UDP is fire-and-forget: a missing or stopped relay never blocks or fails the NVR pipeline.
+
+```yaml
+live:
+  # Turn live video on for every instance (an instance can still opt out, see below).
+  enabled: false
+  onDemand:
+    # Stream the live branch at full rate only while the relay has viewers (needs an NVR image with the live controller;
+    # older images ignore these variables and stream at full rate).
+    enabled: true
+    # Frames per second while nobody watches (keeps the relay path ready so viewers are counted). Minimum 0.2.
+    idleFPS: 1
+    # Seconds without viewers before going back to idleFPS.
+    idleAfterSec: 10
+    # Seconds between reads of the relay metrics.
+    pollSec: 1
+  # Encoder family of the NVR image: dgpu (x86 NVIDIA GPU, DeepStream 8) or jetson (Jetson Orin, DeepStream 7.1).
+  platform: dgpu
+  # Name of the tee in the instance pipeline the branch hangs off. The Teknoir pipelines name it src_0.
+  tee: src_0
+  # Leaky queue: a slow encoder drops live frames instead of slowing the other branches.
+  queueBuffers: 4
+  osd:
+    # Draw boxes and labels on the live video.
+    enabled: true
+    displayText: true
+  width: 1280
+  height: 720
+  # Bits per second, constant bit rate.
+  bitrate: 2500000
+  # Key frame every N frames: a new viewer waits at most this long for the first picture.
+  keyframeInterval: 15
+  # Extra encoder properties appended after the chart's own, e.g. "qp-range=10,40:10,40:-1,-1".
+  encoderExtraProperties: ""
+  # Instance i (position in `instances`, from 0) sends to UDP port basePort + i, unless it sets live.port.
+  basePort: 9000
+  relay:
+    image:
+      repository: docker.io/bluenviron/mediamtx
+      tag: "1.21.4@sha256:c730bccdbc8739f8f0c13cefe9bea8b61926f599b88fa4d0d229baa91846c7bc"
+      pullPolicy: IfNotPresent
+    # Empty: defaults.nodeSelector.
+    nodeSelector: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+    rtsp:
+      enabled: true
+      port: 8554
+    webrtc:
+      enabled: true
+      port: 8889
+      # ICE over TCP on one port, so WebRTC also works through a single TCP port forward.
+      iceTCPPort: 8189
+      # Extra ICE host candidates. 127.0.0.1 makes WebRTC work through `tnctl port-forward <device> 8189:<service-id>`.
+      additionalHosts:
+        - 127.0.0.1
+    hls:
+      enabled: false
+      port: 8888
+    metricsPort: 9998
+    # Sources allowed to read /metrics (readers per path, used by the NVR to stream at full rate only while someone
+    # watches). Empty = any source in the cluster: the data is read-only.
+    metricsAllowFrom: []
+```
+
+Each instance may override two of those keys:
+
+```yaml
+instances:
+  - name: camera-a
+    live:
+      enabled: true   # when the key is present it wins over the top-level live.enabled
+      port: 9100      # UDP port; defaults to live.basePort + the instance's position in `instances`
+```
+
+An instance is live when its effective `live.enabled` is true. The relay runs when at least one instance is live.
+
+**dGPU or Jetson:** set `live.platform` to match the NVR image. `dgpu` (x86 NVIDIA GPU, DeepStream 8, `ds8.0-gst1.26.8`)
+encodes with `tuning-info-id=3 preset-id=1`; `jetson` (Jetson Orin, DeepStream 7.1, `ds7-gst1.24.7-l4t`) encodes with
+`preset-level=1 maxperf-enable=true`. Any other value fails the render.
+
+**The tee:** the appended branch starts with `<live.tee>.`, so the pipeline must have an element named `live.tee`
+(`tee name=src_0`, as the Teknoir pipelines do). A live instance whose pipeline has no such element fails the render with
+`nvr: instance <instance>: live is enabled but the pipeline has no element named <tee>; set live.tee or the instance's
+live.enabled: false` — the default pipeline names its tee `t`, so it needs `live.tee: t` or a pipeline of its own.
+
+**Placing the branch yourself:** the chart appends the branch to the end of the pipeline, hanging off `live.tee`. It
+does not append it when the pipeline already has an element named `livesink` (a hand-written branch), and a pipeline can
+place the branch itself with `{{ .live.branch }}` (`.live.branch` is empty for an instance that is not live, `.live.port`
+and `.live.host` are also available). Two live instances with the same UDP port fail the render.
+
+**On-demand rate:** with `live.onDemand.enabled` an NVR image with the live controller reads the relay metrics and
+streams the live branch at `idleFPS` frames per second while nobody watches, at full rate while a viewer is connected.
+The chart gives such an instance these environment variables (older images ignore them):
+
+- `LIVE_METRICS_URL`: `http://<release>-live.<namespace>.svc.cluster.local:<metricsPort>/metrics`
+- `LIVE_PATH`: the relay path (the instance name)
+- `LIVE_IDLE_FPS`, `LIVE_IDLE_AFTER_SEC`, `LIVE_POLL_SEC`: from `live.onDemand`
+
+The relay allows `api` only from localhost and reads of `/metrics` from `live.relay.metricsAllowFrom` (`[]`, any source in
+the cluster).
+
+**Watching from a laptop through the platform:** the relay only listens inside the device's cluster, so forward its
+ports with `tnctl`:
+
+```bash
+tnctl port-forward <device> 8554:<rtsp-service-id>      # then: vlc rtsp://127.0.0.1:8554/<instance>
+tnctl port-forward <device> 8889:<webrtc-service-id>    # and, for WebRTC media:
+tnctl port-forward <device> 8189:<ice-service-id>       # local port must be 8189; then open http://localhost:8889/<instance>/
+```
+
+The tunnel services (`ztna.teknoir.org/services`) for `<release>-live.<namespace>` ports 8554/8889/8189 are registered by
+a platform administrator today.
+
 ## Adding the repository
 
 ```bash
-helm repo add teknoir-nvr https://teknoir.github.io/nvr-helm/
+helm repo add robot-charts https://teknoir.github.io/robot-charts
 ```
 
 ## Installing the chart
 
 ```bash
-helm install nvr teknoir-nvr/nvr -f values.yaml
+helm install nvr robot-charts/nvr --devel -f values.yaml
 ```

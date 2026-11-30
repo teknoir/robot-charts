@@ -1,3 +1,22 @@
 {{- range .Values.instances }}
 * A Teknoir AI NVR is installed in the namespace: {{ $.Release.Namespace }} as {{ .name }}
 {{- end }}
+{{- if eq (include "nvr.live.anyEnabled" $) "true" }}
+{{- $relay := include "nvr.live.relayName" $ }}
+{{- $live := .Values.live }}
+*
+* Live video with detections is served by the relay {{ $relay }}:
+{{- range $i, $inst := .Values.instances }}
+{{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+{{- if $live.relay.rtsp.enabled }}
+*   {{ $inst.name }} RTSP:   rtsp://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.rtsp.port }}/{{ $inst.name }}
+{{- end }}
+{{- if $live.relay.webrtc.enabled }}
+*   {{ $inst.name }} WebRTC: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.webrtc.port }}/{{ $inst.name }}/whep
+{{- end }}
+{{- if $live.relay.hls.enabled }}
+*   {{ $inst.name }} LL-HLS: http://{{ $relay }}.{{ $.Release.Namespace }}:{{ int $live.relay.hls.port }}/{{ $inst.name }}/index.m3u8
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

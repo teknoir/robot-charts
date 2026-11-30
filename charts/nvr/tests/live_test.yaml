@@ -1,0 +1,556 @@
+suite: live video with detections
+templates:
+  - templates/configmap_env.yaml
+  - templates/live_configmap.yaml
+  - templates/live_deployment.yaml
+  - templates/live_service.yaml
+release:
+  name: nvr
+  namespace: default
+# Two instances with a tee named src_0, the way the Teknoir pipelines do it. A test replaces the whole list when it
+# needs a different shape (set: replaces lists, it does not merge them).
+set:
+  instances:
+    - name: cam-a
+      camera:
+        pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
+    - name: cam-b
+      camera:
+        pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
+tests:
+  # 1. Defaults: no instance is live, so the branch is not appended and the relay renders nothing.
+  - it: appends no branch to the first instance by default
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    asserts:
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink'
+
+  - it: appends no branch to the second instance by default
+    template: templates/configmap_env.yaml
+    documentIndex: 1
+    asserts:
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink'
+
+  - it: renders no relay ConfigMap by default
+    template: templates/live_configmap.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no relay Deployment by default
+    template: templates/live_deployment.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no relay Service by default
+    template: templates/live_service.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # 2. Top-level live.enabled: both instances send to the relay, ports 9000 and 9001.
+  - it: appends the dGPU branch with the relay host and port per instance
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'udpsink name=livesink host=nvr-live.default.svc.cluster.local port=9000 sync=false async=false'
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'src_0. ! queue name=liveq leaky=downstream max-size-buffers=4'
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'tuning-info-id=3 preset-id=1'
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'bitrate=2500000'
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'nvdsosd name=liveosd process-mode=1 display-text=1'
+
+  - it: sends the second instance to port 9001
+    template: templates/configmap_env.yaml
+    documentIndex: 1
+    set:
+      live.enabled: true
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'udpsink name=livesink host=nvr-live.default.svc.cluster.local port=9001 sync=false async=false'
+
+  # 3. The relay itself: one mediamtx path per live instance, the deployment and its service.
+  - it: serves every live instance as a path in mediamtx.yml
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: nvr-live-config
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-b:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+
+  - it: runs mediamtx with the pinned image, a metrics probe and a non-root user
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: nvr-live
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/bluenviron/mediamtx:1.21.4@sha256:c730bccdbc8739f8f0c13cefe9bea8b61926f599b88fa4d0d229baa91846c7bc
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: 9998
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 65534
+
+  - it: exposes RTSP, WebRTC, ICE over TCP, metrics and one UDP port per live instance
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: nvr-live
+      - lengthEqual:
+          path: spec.ports
+          count: 6
+      - equal:
+          path: spec.ports[0]
+          value:
+            name: rtsp
+            port: 8554
+            targetPort: 8554
+            protocol: TCP
+      - equal:
+          path: spec.ports[1]
+          value:
+            name: webrtc
+            port: 8889
+            targetPort: 8889
+            protocol: TCP
+      - equal:
+          path: spec.ports[2]
+          value:
+            name: ice-tcp
+            port: 8189
+            targetPort: 8189
+            protocol: TCP
+      - equal:
+          path: spec.ports[3]
+          value:
+            name: metrics
+            port: 9998
+            targetPort: 9998
+            protocol: TCP
+      - equal:
+          path: spec.ports[4]
+          value:
+            name: in-0
+            port: 9000
+            targetPort: 9000
+            protocol: UDP
+      - equal:
+          path: spec.ports[5]
+          value:
+            name: in-1
+            port: 9001
+            targetPort: 9001
+            protocol: UDP
+
+  # 4. Jetson encoders take different properties than dGPU encoders.
+  - it: uses the Jetson encoder properties on the jetson platform
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      live.platform: jetson
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'preset-level=1 maxperf-enable=true'
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'tuning-info-id'
+
+  # 5. Any other platform is a configuration error.
+  - it: fails the render on an unknown platform
+    template: templates/configmap_env.yaml
+    set:
+      live.enabled: true
+      live.platform: foo
+    asserts:
+      - failedTemplate:
+          errorPattern: live.platform must be dgpu or jetson, got foo
+
+  # 6. One instance opts out under a top-level opt-in.
+  - it: honours an instance that turns live video off
+    template: templates/configmap_env.yaml
+    documentIndex: 1
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          live:
+            enabled: false
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink'
+
+  - it: leaves an instance that turned live video off out of the relay paths
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          live:
+            enabled: false
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-b:'
+
+  - it: leaves an instance that turned live video off out of the relay ports
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          live:
+            enabled: false
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 5
+      - equal:
+          path: spec.ports[4]
+          value:
+            name: in-0
+            port: 9000
+            targetPort: 9000
+            protocol: UDP
+
+  # 7. One instance opts in under a top-level opt-out, on its own port.
+  - it: renders the relay for a single instance that opts in with its own port
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      instances:
+        - name: cam-a
+          live:
+            enabled: true
+            port: 9100
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'udpsink name=livesink host=nvr-live.default.svc.cluster.local port=9100 sync=false async=false'
+
+  - it: publishes the opted-in instance on its own port
+    template: templates/live_service.yaml
+    set:
+      instances:
+        - name: cam-a
+          live:
+            enabled: true
+            port: 9100
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 5
+      - equal:
+          path: spec.ports[4]
+          value:
+            name: in-0
+            port: 9100
+            targetPort: 9100
+            protocol: UDP
+
+  # 8. A hand-written sink is left alone.
+  - it: does not append a second branch to a pipeline that already has a livesink
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! tee name=src_0 src_0. ! queue ! mpegtsmux ! udpsink name=livesink host=x port=1 sync=false async=false
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'udpsink name=livesink host=x port=1'
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink.*livesink'
+
+  # 9. {{ .live.branch }} places the branch explicitly; the chart does not append it again.
+  - it: places the branch once when the pipeline uses .live.branch
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! tee name=src_0 src_0. ! queue ! fakesink {{ .live.branch }}
+    asserts:
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'udpsink name=livesink host=nvr-live.default.svc.cluster.local port=9000 sync=false async=false'
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink.*livesink'
+
+  # 10. OSD off, and extra encoder properties appended after the chart's own.
+  - it: draws no OSD when osd is disabled and appends extra encoder properties without a double space
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      live.osd.enabled: false
+      live.encoderExtraProperties: "qp-range=10,40:10,40:-1,-1"
+    asserts:
+      - notMatchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'nvdsosd'
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'insert-sps-pps=true tuning-info-id=3 preset-id=1 qp-range=10,40:10,40:-1,-1 ! h264parse'
+
+  # 11. HLS on, WebRTC off.
+  - it: serves LL-HLS when hls is enabled
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.hls.enabled: true
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'hls: true'
+
+  - it: opens the HLS port when hls is enabled, and no WebRTC or ICE port when webrtc is off
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      live.relay.hls.enabled: true
+      live.relay.webrtc.enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 5
+      - equal:
+          path: spec.ports[0]
+          value:
+            name: rtsp
+            port: 8554
+            targetPort: 8554
+            protocol: TCP
+      - equal:
+          path: spec.ports[1]
+          value:
+            name: hls
+            port: 8888
+            targetPort: 8888
+            protocol: TCP
+      - equal:
+          path: spec.ports[2]
+          value:
+            name: metrics
+            port: 9998
+            targetPort: 9998
+            protocol: TCP
+      - equal:
+          path: spec.ports[3]
+          value:
+            name: in-0
+            port: 9000
+            targetPort: 9000
+            protocol: UDP
+      - equal:
+          path: spec.ports[4]
+          value:
+            name: in-1
+            port: 9001
+            targetPort: 9001
+            protocol: UDP
+
+  - it: turns WebRTC off in mediamtx.yml when webrtc is disabled
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.webrtc.enabled: false
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'webrtc: false'
+
+  # 12. An empty ICE host list renders as an empty YAML flow list.
+  - it: renders an empty additionalHosts list as []
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.webrtc.additionalHosts: ""
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'webrtcAdditionalHosts: \[\]'
+
+  # 13. The branch hangs off live.tee, so a pipeline without that tee cannot be wrapped and fails the render.
+  - it: fails the render when live is on and the default pipeline has no tee named src_0
+    template: templates/configmap_env.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live is enabled but the pipeline has no element named src_0; set live\\.tee or the instance's live\\.enabled: false"
+
+  # 14. Two live instances on the same UDP port would overwrite each other in the relay.
+  - it: fails the render when two live instances share a UDP port
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          live:
+            port: 9000
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: live UDP port 9000 is used by instances cam-a and cam-b"
+
+  # 15. Metrics: the api stays on localhost, readers of /metrics are a separate entry.
+  - it: keeps the api on localhost and lets any source read metrics by default
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: "ips: \\['127\\.0\\.0\\.1', '::1'\\]\\n\\s+permissions:\\n\\s+- action: api"
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: "ips: \\[\\]\\n\\s+permissions:\\n\\s+- action: metrics"
+
+  - it: renders the metrics sources from live.relay.metricsAllowFrom
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.metricsAllowFrom: ['10.42.0.0/16']
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: "ips: \\['10\\.42\\.0\\.0/16'\\]\\n\\s+permissions:\\n\\s+- action: metrics"
+
+  # 16. The live controller reads the relay metrics and slows down while nobody watches.
+  - it: points the NVR at the relay metrics and the on-demand settings for a live instance
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+    asserts:
+      - equal:
+          path: data.LIVE_METRICS_URL
+          value: http://nvr-live.default.svc.cluster.local:9998/metrics
+      - equal:
+          path: data.LIVE_PATH
+          value: cam-a
+      - equal:
+          path: data.LIVE_IDLE_FPS
+          value: "1"
+      - equal:
+          path: data.LIVE_IDLE_AFTER_SEC
+          value: "10"
+      - equal:
+          path: data.LIVE_POLL_SEC
+          value: "1"
+
+  - it: sets no live controller variables on an instance that is not live
+    template: templates/configmap_env.yaml
+    documentIndex: 1
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          live:
+            enabled: false
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - notExists:
+          path: data.LIVE_METRICS_URL
+
+  - it: sets no live controller variables when on-demand streaming is off
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      live.onDemand.enabled: false
+    asserts:
+      - notExists:
+          path: data.LIVE_METRICS_URL
+      - matchRegex:
+          path: data.GST_PIPELINE
+          pattern: 'livesink'
+
+  # 17. With live video off the pipeline is exactly what the instance sets.
+  - it: leaves the pipeline exactly as the instance sets it when live video is off
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: data.GST_PIPELINE
+          value: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
