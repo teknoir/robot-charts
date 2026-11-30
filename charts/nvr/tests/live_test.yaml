@@ -14,9 +14,15 @@ set:
     - name: cam-a
       camera:
         pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
+        peripherals:
+          - name: Teknoir-NVR-#1
+            id: camera-01
     - name: cam-b
       camera:
         pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
+        peripherals:
+          - name: Teknoir-NVR-#2
+            id: camera-02
 tests:
   # 1. Defaults: no instance is live, so the branch is not appended and the relay renders nothing.
   - it: appends no branch to the first instance by default
@@ -86,8 +92,9 @@ tests:
           path: data.GST_PIPELINE
           pattern: 'udpsink name=livesink host=nvr-live.default.svc.cluster.local port=9001 sync=false async=false'
 
-  # 3. The relay itself: one mediamtx path per live instance, the deployment and its service.
-  - it: serves every live instance as a path in mediamtx.yml
+  # 3. The relay itself: one mediamtx path per live instance, the deployment and its service. The path is the
+  # instance's first peripheral id, the camera id the platform knows.
+  - it: serves every live instance as a path named after its first peripheral id in mediamtx.yml
     template: templates/live_configmap.yaml
     set:
       live.enabled: true
@@ -97,10 +104,13 @@ tests:
           value: nvr-live-config
       - matchRegex:
           path: data["mediamtx.yml"]
-          pattern: 'cam-a:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+          pattern: 'camera-01:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
       - matchRegex:
           path: data["mediamtx.yml"]
-          pattern: 'cam-b:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+          pattern: 'camera-02:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:'
 
   - it: runs mediamtx with the pinned image, a metrics probe and a non-root user
     template: templates/live_deployment.yaml
@@ -227,18 +237,22 @@ tests:
         - name: cam-a
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
         - name: cam-b
           live:
             enabled: false
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-02
     asserts:
       - matchRegex:
           path: data["mediamtx.yml"]
-          pattern: 'cam-a:'
+          pattern: 'camera-01:'
       - notMatchRegex:
           path: data["mediamtx.yml"]
-          pattern: 'cam-b:'
+          pattern: 'camera-02:'
 
   - it: leaves an instance that turned live video off out of the relay ports
     template: templates/live_service.yaml
@@ -295,6 +309,8 @@ tests:
             port: 9100
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
         - name: cam-b
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
@@ -460,14 +476,232 @@ tests:
         - name: cam-a
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
         - name: cam-b
           live:
             port: 9000
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-02
     asserts:
       - failedTemplate:
           errorPattern: "nvr: live UDP port 9000 is used by instances cam-a and cam-b"
+
+  # 14b. The relay path is the camera id the platform knows: the instance's first peripheral id, so the cloud can
+  # address <device>/<path>. It names the mediamtx path and the LIVE_PATH the live controller reads.
+  - it: names the relay path in mediamtx.yml after the instance's first peripheral id
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - name: Teknoir-NVR-#1
+                id: camera-01
+              - name: Teknoir-NVR-#2
+                id: camera-02
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - name: Teknoir-NVR-#3
+                id: camera-03
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'camera-01:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'camera-03:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'camera-02:'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:'
+
+  - it: sets LIVE_PATH to the instance's first peripheral id
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - name: Teknoir-NVR-#1
+                id: camera-01
+              - name: Teknoir-NVR-#2
+                id: camera-02
+    asserts:
+      - equal:
+          path: data.LIVE_PATH
+          value: camera-01
+
+  - it: lets an instance set its own live path, in mediamtx.yml and in LIVE_PATH
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            path: camera-99
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'camera-99:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'camera-01:'
+
+  - it: sets LIVE_PATH from live.path
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            path: camera-99
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
+    asserts:
+      - equal:
+          path: data.LIVE_PATH
+          value: camera-99
+
+  # The defaults' peripherals are not a path source: device-controller derives the path from the instance alone, and
+  # two instances without their own peripherals would otherwise share the default id and fail the render.
+  - it: uses the instance names, not the default peripheral id, for instances without their own peripherals
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      defaults.camera.peripherals:
+        - name: Teknoir-NVR-#1
+          id: edge-cam-1
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-b:\n\s+source: udp\+mpegts://0\.0\.0\.0:9001'
+      - notMatchRegex:
+          path: data["mediamtx.yml"]
+          pattern: edge-cam-1
+
+  - it: fails the render on a numeric peripheral id and asks to quote it
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: 1000000
+                name: x
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance cam-a: the first peripheral id must be a string \(quote it\)'
+
+  - it: falls back to the instance name when there is no peripheral id at all
+    template: templates/configmap_env.yaml
+    documentIndex: 0
+    set:
+      live.enabled: true
+      defaults.camera.peripherals: []
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals: []
+    asserts:
+      - equal:
+          path: data.LIVE_PATH
+          value: cam-a
+
+  - it: uses the instance name as the relay path when there is no peripheral id at all
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      defaults.camera.peripherals: []
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals: []
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: udp\+mpegts://0\.0\.0\.0:9000'
+
+  # 14c. A path the cloud cannot address (not ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$) is a configuration error.
+  - it: fails the render on a live path the platform cannot address
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            path: "cam a/1"
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance cam-a: live path "cam a/1" must match \^\[A-Za-z0-9\]\[A-Za-z0-9_-\]\{0,62\}\$'
+
+  - it: fails the render on a peripheral id the platform cannot address
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: "camera 01"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance cam-a: live path "camera 01" must match \^\[A-Za-z0-9\]\[A-Za-z0-9_-\]\{0,62\}\$'
+
+  # 14d. Two live instances on the same path would answer each other's viewers.
+  - it: fails the render when two live instances share a relay path
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: live path camera-01 is used by instances cam-a and cam-b"
 
   # 15. Metrics: the api stays on localhost, readers of /metrics are a separate entry.
   - it: keeps the api on localhost and lets any source read metrics by default
@@ -504,7 +738,7 @@ tests:
           value: http://nvr-live.default.svc.cluster.local:9998/metrics
       - equal:
           path: data.LIVE_PATH
-          value: cam-a
+          value: camera-01
       - equal:
           path: data.LIVE_IDLE_FPS
           value: "1"

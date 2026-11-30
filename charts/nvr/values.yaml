@@ -5,6 +5,7 @@ instances:
     #   live:
     #     enabled: true      # when the key is present it wins over the top-level live.enabled
     #     port: 9000         # UDP port; defaults to live.basePort + the instance's position in `instances`
+    #     path: camera-a     # Relay path (camera id in the platform). Default: the instance's first peripheral id, else the instance name.
 
 # Values possible for Teknoir AI NVRs
 defaults:
@@ -135,10 +136,11 @@ defaults:
 # Live video with detections (optional).
 # When enabled, the chart appends a branch to every instance's pipeline: it copies the frames (the boxes never reach the
 # MQTT JPEGs or the recordings), draws boxes and labels (nvdsosd), scales, encodes H.264 and sends MPEG-TS over UDP to
-# the relay "<release>-live". The relay (mediamtx) serves every instance as a path named after the instance:
-#   RTSP  rtsp://<release>-live.<namespace>:8554/<instance>
-#   WebRTC (WHEP) http://<release>-live.<namespace>:8889/<instance>/whep, ICE over TCP on 8189
-#   LL-HLS http://<release>-live.<namespace>:8888/<instance>/index.m3u8 (when hls.enabled)
+# the relay "<release>-live". The relay (mediamtx) serves every instance as a path (the camera id in the platform: the
+# instance's live.path, else its first peripheral id, else the instance name):
+#   RTSP  rtsp://<release>-live.<namespace>:8554/<path>
+#   WebRTC (WHEP) http://<release>-live.<namespace>:8889/<path>/whep, ICE over TCP on 8189
+#   LL-HLS http://<release>-live.<namespace>:8888/<path>/index.m3u8 (when hls.enabled)
 # UDP is fire-and-forget: a missing or stopped relay never blocks or fails the NVR pipeline.
 live:
   enabled: false
