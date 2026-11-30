@@ -1,0 +1,91 @@
+{{- if eq (include "nvr.live.anyEnabled" $) "true" }}
+{{- $relay := include "nvr.live.relayName" $ }}
+{{- $live := .Values.live }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $relay }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $relay }}
+  annotations:
+    {{- toYaml .Values.defaults.annotations | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $relay }}
+  template:
+    metadata:
+      labels:
+        teknoir.org/app: {{ $relay }}
+        app: {{ $relay }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/live_configmap.yaml") $ | sha256sum }}
+        {{- toYaml .Values.defaults.annotations | nindent 8 }}
+    spec:
+      nodeSelector:
+        {{- if $live.relay.nodeSelector }}
+        {{- toYaml $live.relay.nodeSelector | nindent 8 }}
+        {{- else }}
+        {{- toYaml .Values.defaults.nodeSelector | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: mediamtx
+          image: "{{ $live.relay.image.repository }}:{{ $live.relay.image.tag }}"
+          imagePullPolicy: {{ $live.relay.image.pullPolicy }}
+          args: ["/config/mediamtx.yml"]
+          ports:
+            {{- if $live.relay.rtsp.enabled }}
+            - name: rtsp
+              containerPort: {{ int $live.relay.rtsp.port }}
+              protocol: TCP
+            {{- end }}
+            {{- if $live.relay.webrtc.enabled }}
+            - name: webrtc
+              containerPort: {{ int $live.relay.webrtc.port }}
+              protocol: TCP
+            - name: ice-tcp
+              containerPort: {{ int $live.relay.webrtc.iceTCPPort }}
+              protocol: TCP
+            {{- end }}
+            {{- if $live.relay.hls.enabled }}
+            - name: hls
+              containerPort: {{ int $live.relay.hls.port }}
+              protocol: TCP
+            {{- end }}
+            - name: metrics
+              containerPort: {{ int $live.relay.metricsPort }}
+              protocol: TCP
+            {{- range $i, $inst := .Values.instances }}
+            {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+            - name: in-{{ $i }}
+              containerPort: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
+              protocol: UDP
+            {{- end }}
+            {{- end }}
+          readinessProbe:
+            # An RTSP probe would log a connection every period, so probe the metrics TCP port.
+            tcpSocket:
+              port: {{ int $live.relay.metricsPort }}
+            periodSeconds: 10
+          resources:
+            {{- toYaml $live.relay.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65534
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $relay }}-config
+{{- end }}
