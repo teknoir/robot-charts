@@ -8,7 +8,7 @@ This chart deploys the Triton Inference Server to a Kubernetes cluster.
 
 > **0.3.0 pre-releases** (`0.3.0-rc.N`) are not picked up by a `HelmChart` without
 > `spec.version`, nor by `helm install` without `--devel`. Request them explicitly:
-> `version: 0.3.0-rc.1`.
+> `version: 0.3.0-rc.2`.
 
 ## Usage in Teknoir platform
 Use the HelmChart to deploy the Triton Inference Server to a Device.
@@ -21,7 +21,7 @@ metadata:
   name: triton
   namespace: default
 spec:
-  repo: https://teknoir.github.io/triton-helm
+  repo: https://teknoir.github.io/robot-charts
   chart: triton
   targetNamespace: default
   valuesContent: |-
@@ -63,18 +63,23 @@ container's `CMD` runs at init time and syncs the bundled repository into
 
 ```dockerfile
 FROM alpine:3.22
+ARG TARGETARCH
 
 RUN apk add --no-cache rsync
 
-# The model repository is baked into the image at build time.
+# The model repository is baked into the image at build time:
+# the common files first, then the files of the target platform on top.
 COPY ./universal/rtdetr/ /model/rtdetr/
+COPY ./platform/${TARGETARCH}/rtdetr/ /model/rtdetr/
 
 # At init-container runtime, sync the model into the shared /models volume.
 # --delete only prunes this model's own directory, never other models.
 CMD ["sh", "-c", "mkdir -p /models/rtdetr && rsync --checksum --itemize-changes --delete -r /model/rtdetr/ /models/rtdetr/"]
 ```
 
-Here `./universal/` contains the Triton model repository baked into the image:
+Here `./universal/` contains the Triton model repository baked into the image,
+and `./platform/<arch>/` what differs per platform (a compiled DeepStream parser,
+a Jetson config):
 
 ```
 universal/
@@ -83,7 +88,13 @@ universal/
     ├── labels.txt
     └── 1
         └── model.onnx
+platform/
+├── amd64/rtdetr/1/libnvdsinfer_custom_impl_Yolo.so
+└── arm64/rtdetr/{rtdetr_config.pbtxt, 1/libnvdsinfer_custom_impl_Yolo.so}
 ```
+
+Build it for every platform your robots run (`linux/amd64,linux/arm64`): the
+init container then gets the right files on an x86 GPU robot and on a Jetson.
 
 > Unlike a plain `COPY` into `/models`, the `rsync` **`CMD` executes when the
 > init container starts**, copying the model into the shared volume that the
@@ -133,7 +144,7 @@ metadata:
   name: triton
   namespace: default
 spec:
-  repo: https://teknoir.github.io/triton-helm
+  repo: https://teknoir.github.io/robot-charts
   chart: triton
   targetNamespace: default
   valuesContent: |-
@@ -150,7 +161,7 @@ spec:
 ### 3. Deploy and verify
 
 ```bash
-helm upgrade --install triton teknoir-triton/triton -f values.yaml
+helm upgrade --install triton robot-charts/triton --devel -f values.yaml
 ```
 
 Once the pod is running, confirm the models were loaded:
@@ -215,6 +226,35 @@ moved tag is re-pulled, but stops pulling (and failing offline or behind a
 registry outage) when the model image is pinned. Pin model images to
 `sha-<sha8>` tags.
 
+## Jetson (Orin, JetPack 6)
+
+No template change is needed, only the Triton image. The default
+`tritonserver:25.02-py3` is x86 only, and NVIDIA's Jetson build
+(`tritonserver:24.08-py3-igpu`) has **no ONNX Runtime backend** (only
+pytorch, tensorflow and tensorrt). Use the Triton that ships in DeepStream 7.1,
+which matches JetPack 6.2 (L4T R36, CUDA 12.6, TensorRT 10.3, Triton 24.08) and
+has `onnxruntime`, `python`, `pytorch`, `tensorflow` and `tensorrt` under
+`/opt/tritonserver`:
+
+```yaml
+image:
+  repository: nvcr.io/nvidia/deepstream
+  tag: 7.1-triton-multiarch
+  pullPolicy: IfNotPresent      # a 10+ GB image: do not re-pull on every start
+models:
+- name: rtdetr
+  image: ghcr.io/teknoir/rtdetr-triton:sha-<8>   # multi-arch: arm64 parser + Jetson config
+requiredModels: [rtdetr]
+```
+
+- Model images must be multi-arch (or arm64) where they carry compiled files.
+  ONNX-only model images are architecture independent.
+- Jetson has no CUDA IPC between containers: a DeepStream client
+  (`nvinferserver`) in another pod needs `enable_cuda_buffer_sharing: false`
+  in its config (the arm64 `rtdetr_config.pbtxt` of `rtdetr-triton` has it).
+- DeepStream 8.0 / Triton 25.x on Jetson need JetPack 7; keep the robot's
+  DeepStream (NVR) on the same release as this Triton.
+
 ## Resources
 
 Memory limit defaults to `4Gi` (was `2Gi`): one ONNX model alone uses 1.2-1.4 GiB
@@ -259,11 +299,11 @@ chart-releaser never overwrites an existing release: bump the version
 ## Adding the repository
 
 ```bash
-helm repo add teknoir-triton https://teknoir.github.io/triton-helm/
+helm repo add robot-charts https://teknoir.github.io/robot-charts
 ```
 
 ## Installing the chart
 
 ```bash
-helm install triton teknoir-triton/triton -f values.yaml
+helm install triton robot-charts/triton --devel -f values.yaml
 ```
