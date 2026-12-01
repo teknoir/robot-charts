@@ -1799,6 +1799,29 @@ entries:
   observatory-pipeline:
   - apiVersion: v2
     appVersion: 2.0.1
+    created: "2026-12-01T11:30:23.734147605Z"
+    dependencies:
+    - name: file-transfer
+      repository: https://teknoir.github.io/file-transfer-helm
+      version: 0.0.7
+    - name: clickhouse
+      repository: https://teknoir.github.io/clickhouse-helm
+      version: 0.2.2
+    - name: keydb
+      repository: https://teknoir.github.io/keydb-helm
+      version: 0.1.4
+    - name: seaweedfs
+      repository: https://teknoir.github.io/seaweedfs-helm
+      version: 0.0.2
+    description: A Helm chart for Observatory Pipeline
+    digest: 0d6c48b1bba8a7d0ffcf8f5ddde68dccd76974b88e692df7bab2bbb8f6daac6e
+    name: observatory-pipeline
+    type: application
+    urls:
+    - https://github.com/teknoir/robot-charts/releases/download/observatory-pipeline-0.2.2/observatory-pipeline-0.2.2.tgz
+    version: 0.2.2
+  - apiVersion: v2
+    appVersion: 2.0.1
     created: "2026-03-03T13:24:52.746664788Z"
     dependencies:
     - name: file-transfer
@@ -3533,4 +3556,4 @@ entries:
     urls:
     - https://github.com/teknoir/triton-helm/releases/download/triton-0.0.2/triton-0.0.2.tgz
     version: 0.0.2
-generated: "2026-11-30T21:13:32.971488973Z"
+generated: "2026-12-01T11:30:23.734833062Z"
