@@ -2714,6 +2714,17 @@ entries:
   ros:
   - apiVersion: v2
     appVersion: 0.0.1
+    created: "2026-12-01T17:28:02.079924283Z"
+    description: Chart to install ROS
+    digest: 05b045bcec7c741bedaf8f159ddec60fdf0ce9900994273b3826d6ca28d3f9da
+    icon: https://www.ros.org/wp-content/uploads/2013/10/ros_logo.png
+    name: ros
+    type: application
+    urls:
+    - https://github.com/teknoir/robot-charts/releases/download/ros-0.1.0/ros-0.1.0.tgz
+    version: 0.1.0
+  - apiVersion: v2
+    appVersion: 0.0.1
     created: "2026-05-08T14:27:12.982532855Z"
     description: Chart to install ROS
     digest: bde10a5177d1569c7ba47cf5d28786f55209899152e7d80d0346a33deb74b8d9
@@ -3556,4 +3567,4 @@ entries:
     urls:
     - https://github.com/teknoir/triton-helm/releases/download/triton-0.0.2/triton-0.0.2.tgz
     version: 0.0.2
-generated: "2026-12-01T11:30:23.734833062Z"
+generated: "2026-12-01T17:28:02.080384528Z"
