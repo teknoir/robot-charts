@@ -1178,6 +1178,16 @@ entries:
   nvr:
   - apiVersion: v2
     appVersion: 7.0.0
+    created: "2026-12-01T19:35:24.982800744Z"
+    description: A Helm chart for Teknoir AI NVRs
+    digest: 4d93f52eb4910e14c42c8ede11047381d071cb0cd4ac8300c39a46a47e5eff73
+    name: nvr
+    type: application
+    urls:
+    - https://github.com/teknoir/robot-charts/releases/download/nvr-0.4.0/nvr-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
+    appVersion: 7.0.0
     created: "2026-11-30T21:13:32.970882233Z"
     description: A Helm chart for Teknoir AI NVRs
     digest: c02185bbf69ec4a47834b158f9b928bec9d6e9c921e785f3ae136614b1c4ade2
@@ -3567,4 +3577,4 @@ entries:
     urls:
     - https://github.com/teknoir/triton-helm/releases/download/triton-0.0.2/triton-0.0.2.tgz
     version: 0.0.2
-generated: "2026-12-01T17:28:02.080384528Z"
+generated: "2026-12-01T19:35:24.983586188Z"
