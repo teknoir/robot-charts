@@ -1,4 +1,5 @@
 {{- range .Values.instances }}
+{{- if eq (include "nvr.live.isRelay" (dict "instance" .)) "false" }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -104,3 +105,4 @@ spec:
             path: /tmp
             type: DirectoryOrCreate
   {{- end }}
+{{- end }}

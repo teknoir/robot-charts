@@ -29,6 +29,21 @@ top-level live.enabled.
 {{- end -}}
 
 {{/*
+Whether one instance is relay-only: true/false. A relay-only instance is an IP camera the relay pulls directly over
+RTSP (its live is a map with a truthy live.source); it gets no NVR pod and no UDP port.
+Context: dict "instance" <instance>.
+*/}}
+{{- define "nvr.live.isRelay" -}}
+{{- $relay := false -}}
+{{- if and .instance (kindIs "map" .instance.live) (hasKey .instance.live "source") -}}
+{{- if .instance.live.source -}}
+{{- $relay = true -}}
+{{- end -}}
+{{- end -}}
+{{- if $relay -}}true{{- else -}}false{{- end -}}
+{{- end -}}
+
+{{/*
 UDP port of one instance: its live.port when set, else live.basePort + the instance's position in `instances`.
 Context: dict "root" $ "instance" <instance> "index" <int>.
 */}}
@@ -93,12 +108,13 @@ Context: dict "root" $ "inst" <instance>.
 {{- end -}}
 
 {{/*
-Fails the render when two live instances send to the same UDP port. Context: root ($). Prints nothing on success.
+Fails the render when two live instances send to the same UDP port. Relay-only instances take no UDP port, so they are
+skipped. Context: root ($). Prints nothing on success.
 */}}
 {{- define "nvr.live.validatePorts" -}}
 {{- $seen := dict -}}
 {{- range $i, $inst := .Values.instances -}}
-{{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" -}}
+{{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "false") -}}
 {{- $port := include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) -}}
 {{- if hasKey $seen $port -}}
 {{- fail (printf "nvr: live UDP port %s is used by instances %s and %s" $port (index $seen $port) $inst.name) -}}
@@ -122,6 +138,53 @@ Fails the render when two live instances share a relay path. Context: root ($). 
 {{- $_ := set $seen $path $inst.name -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Fails the render when a live relay-only instance has no usable live.source: it must be an rtsp:// or rtsps:// URL.
+Context: root ($). Prints nothing on success.
+*/}}
+{{- define "nvr.live.validateSources" -}}
+{{- range $i, $inst := .Values.instances -}}
+{{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
+{{- $source := $inst.live.source -}}
+{{- if not (kindIs "string" $source) -}}
+{{- fail (printf "nvr: instance %s: live.source must be a string" $inst.name) -}}
+{{- end -}}
+{{- if not (or (hasPrefix "rtsp://" $source) (hasPrefix "rtsps://" $source)) -}}
+{{- fail (printf "nvr: instance %s: live.source must be an rtsp:// or rtsps:// URL" $inst.name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the camera metrics sidecar renders: live.relay.cameraMetrics.enabled and at least one live relay-only instance.
+Context: root ($).
+*/}}
+{{- define "nvr.live.cameraMetricsEnabled" -}}
+{{- $enabled := false -}}
+{{- if .Values.live.relay.cameraMetrics.enabled -}}
+{{- range $i, $inst := .Values.instances -}}
+{{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
+{{- $enabled = true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $enabled -}}true{{- else -}}false{{- end -}}
+{{- end -}}
+
+{{/*
+Relay paths of the live relay-only instances, separated by single spaces, in `instances` order. Context: root ($).
+*/}}
+{{- define "nvr.live.relayCameraPaths" -}}
+{{- $paths := list -}}
+{{- range $i, $inst := .Values.instances -}}
+{{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
+{{- $paths = append $paths (include "nvr.live.instancePath" (dict "root" $ "inst" $inst)) -}}
+{{- end -}}
+{{- end -}}
+{{- join " " $paths -}}
 {{- end -}}
 
 {{/*

@@ -1,6 +1,8 @@
+{{- include "nvr.live.validateSources" $ -}}
 {{- if eq (include "nvr.live.anyEnabled" $) "true" }}
 {{- $relay := include "nvr.live.relayName" $ }}
 {{- $live := .Values.live }}
+{{- $cameraMetrics := eq (include "nvr.live.cameraMetricsEnabled" $) "true" }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -27,7 +29,7 @@ data:
           - action: api
       - user: any
         pass:
-        ips: {{ if $live.relay.metricsAllowFrom }}[{{ range $i, $ip := $live.relay.metricsAllowFrom }}{{ if $i }}, {{ end }}{{ squote $ip }}{{ end }}]{{ else }}[]{{ end }}
+        ips: {{ if $live.relay.metricsAllowFrom }}{{ $metricsAllowFrom := $live.relay.metricsAllowFrom }}{{ if and $cameraMetrics (not (has "127.0.0.1" $metricsAllowFrom)) }}{{ $metricsAllowFrom = append $metricsAllowFrom "127.0.0.1" }}{{ end }}[{{ range $i, $ip := $metricsAllowFrom }}{{ if $i }}, {{ end }}{{ squote $ip }}{{ end }}]{{ else }}[]{{ end }}
         permissions:
           - action: metrics
     api: false
@@ -53,8 +55,54 @@ data:
     paths:
       {{- range $i, $inst := .Values.instances }}
       {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+      {{- if eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true" }}
+      {{ include "nvr.live.instancePath" (dict "root" $ "inst" $inst) }}:
+        source: {{ quote $inst.live.source }}
+        rtspTransport: tcp
+        sourceOnDemand: false
+      {{- else }}
       {{ include "nvr.live.instancePath" (dict "root" $ "inst" $inst) }}:
         source: udp+mpegts://0.0.0.0:{{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
       {{- end }}
       {{- end }}
+      {{- end }}
+  {{- if $cameraMetrics }}
+  camera-metrics.sh: |
+    #!/bin/sh
+    # Publish camera_up for the relay-only cameras to the local MQTT broker (live.relay.cameraMetrics).
+    set -u
+
+    RELAY_METRICS_URL="${RELAY_METRICS_URL:-http://127.0.0.1:9998/metrics}"
+    MQTT_HOST="${MQTT_HOST:-mqtt.kube-system}"
+    MQTT_PORT="${MQTT_PORT:-1883}"
+    MQTT_TOPIC="${MQTT_TOPIC:-toe/state/relay/cameras}"
+    INTERVAL="${INTERVAL_SEC:-10}"
+    PATHS="${CAMERA_PATHS:-}"
+
+    # One Metrics document per interval. Paths match [A-Za-z0-9_-], so the payload needs no JSON escaping.
+    publish() {
+      body="$(wget -q -T 5 -O - "$RELAY_METRICS_URL" 2>/dev/null)" || body=""
+      metrics=""
+      for path in $PATHS; do
+        up=0
+        if printf '%s\n' "$body" | grep -qxF "paths{name=\"$path\",state=\"ready\"} 1"; then
+          up=1
+        fi
+        if [ -n "$metrics" ]; then
+          metrics="$metrics,"
+        fi
+        metrics="$metrics{\"metricId\":\"camera_up\",\"description\":\"\",\"labels\":{\"camera\":\"$path\"},\"value\":$up}"
+      done
+      payload="{\"apiVersion\":\"teknoir.org/v1\",\"kind\":\"Metrics\",\"metadata\":{\"name\":\"RelayCameras\"},\"spec\":{\"metrics\":[$metrics]}}"
+      mosquitto_pub -h "$MQTT_HOST" -p "$MQTT_PORT" -t "$MQTT_TOPIC" -q 0 -m "$payload" \
+        || echo "camera-metrics: publish to $MQTT_TOPIC failed" >&2
+    }
+
+    trap 'exit 0' TERM INT
+    while :; do
+      publish
+      sleep "$INTERVAL" &
+      wait $! || true
+    done
+  {{- end }}
 {{- end }}

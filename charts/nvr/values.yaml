@@ -6,6 +6,8 @@ instances:
     #     enabled: true      # when the key is present it wins over the top-level live.enabled
     #     port: 9000         # UDP port; defaults to live.basePort + the instance's position in `instances`
     #     path: camera-a     # Relay path (camera id in the platform). Default: the instance's first peripheral id, else the instance name.
+    #     source: rtsp://user:pass@camera/media.amp   # Relay-only camera: no NVR pod, the relay pulls this URL itself.
+    #                        # Add it to a per-robot override, not to git: the credentials land in the relay ConfigMap.
 
 # Values possible for Teknoir AI NVRs
 defaults:
@@ -206,3 +208,20 @@ live:
     # Sources allowed to read /metrics (readers per path, used by the NVR to stream at full rate only while someone
     # watches). Empty = any source in the cluster: the data is read-only.
     metricsAllowFrom: []
+    # Relay-only cameras (instances with live.source) are pulled by the relay directly, so nothing on the device
+    # reports them to the platform; this sidecar publishes their camera_up state.
+    cameraMetrics:
+      # Publish camera_up for the relay-only cameras to the local MQTT broker (the platform lists cameras from it).
+      enabled: true
+      intervalSec: 10
+      image:
+        repository: docker.io/library/eclipse-mosquitto
+        tag: "2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9"
+        pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 5m
+          memory: 8Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi

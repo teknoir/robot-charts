@@ -1,3 +1,4 @@
+{{- include "nvr.live.validateSources" $ -}}
 {{- include "nvr.live.validatePorts" $ -}}
 {{- include "nvr.live.validatePaths" $ -}}
 {{- if eq (include "nvr.live.anyEnabled" $) "true" }}
@@ -43,7 +44,7 @@ spec:
       targetPort: {{ int $live.relay.metricsPort }}
       protocol: TCP
     {{- range $i, $inst := .Values.instances }}
-    {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+    {{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "false") }}
     - name: in-{{ $i }}
       port: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
       targetPort: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}

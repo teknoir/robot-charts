@@ -303,6 +303,54 @@ tnctl port-forward <device> 8189:<ice-service-id>       # local port must be 818
 The tunnel services (`ztna.teknoir.org/services`) for `<release>-live.<namespace>` ports 8554/8889/8189 are registered by
 a platform administrator today.
 
+## Relay-only cameras (no NVR)
+
+A **relay-only camera** is an IP camera the live relay pulls directly over RTSP, with no NVR (DeepStream) pod at all. It
+lets a device without an NVIDIA GPU — a Raspberry Pi 4, arm64 — offer cameras with live video to the platform: an
+instance is relay-only when its `live` is a map with a `source` (`rtsp://` or `rtsps://`). The relay (`<release>-live`)
+then pulls that URL continuously over TCP (`rtspTransport: tcp`) and serves it as a path like any other instance:
+
+```yaml
+live:
+  enabled: true
+instances:
+  - name: axis-m1137
+    live:
+      source: "rtsp://user:pass@192.0.2.10/axis-media/media.amp?videocodec=h264&resolution=1920x1080&fps=15"
+```
+
+Rules:
+
+- A relay-only instance renders **no NVR pod**: no Deployment, no env/analytics/dewarper ConfigMap, and no UDP port in
+  the relay Service (nothing sends to it). Existing NVR instances are unaffected.
+- The relay waits for the camera on demand (`sourceOnDemand: false`, so it pulls continuously), and nothing on the
+  device runs the pipeline: `live.platform` and `live.tee` are irrelevant when all live instances are relay-only —
+  an unknown `live.platform` is not even evaluated.
+- The relay path is the usual one: the instance's `live.path` when set, else the first `camera.peripherals` id, else the
+  instance name (see "The relay path" above). Two live instances may not share a path.
+- A live relay-only instance whose `source` is missing, not a string, or not an `rtsp://`/`rtsps://` URL fails the
+  render (`nvr: instance <instance>: live.source must be a string` / `... must be an rtsp:// or rtsps:// URL`).
+- `live.enabled` (and its per-instance override) still decides whether an instance is live; a relay-only instance that
+  is not live renders nothing at all.
+
+**Camera state:** nothing on the device runs a pipeline for these cameras, so the chart adds a `camera-metrics`
+sidecar (`live.relay.cameraMetrics`) that reads the relay `/metrics` every `intervalSec` and publishes `camera_up` per
+camera to the local MQTT broker, which is where the platform lists cameras from:
+
+- topic `toe/state/<release>-live/cameras`, QoS 0
+- payload, one metric per relay-only path in `instances` order:
+
+```json
+{"apiVersion":"teknoir.org/v1","kind":"Metrics","metadata":{"name":"RelayCameras"},"spec":{"metrics":[{"metricId":"camera_up","description":"","labels":{"camera":"<path>"},"value":1}]}}
+```
+
+`camera_up` is `1` when the relay reports the path ready, else `0`. Set `live.relay.cameraMetrics.enabled: false` to
+turn the sidecar off; when `live.relay.metricsAllowFrom` is non-empty the sidecar also adds `127.0.0.1` to the allowed
+metrics readers.
+
+**Credentials:** an RTSP URL often carries a user name and password. The source is rendered into the relay ConfigMap on
+the device, so keep real credentials out of git: set `instances[].live.source` in the per-robot override.
+
 ## Adding the repository
 
 ```bash

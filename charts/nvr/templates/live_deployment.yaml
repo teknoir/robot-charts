@@ -61,7 +61,7 @@ spec:
               containerPort: {{ int $live.relay.metricsPort }}
               protocol: TCP
             {{- range $i, $inst := .Values.instances }}
-            {{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" }}
+            {{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "false") }}
             - name: in-{{ $i }}
               containerPort: {{ include "nvr.live.instancePort" (dict "root" $ "instance" $inst "index" $i) }}
               protocol: UDP
@@ -84,6 +84,37 @@ spec:
             - name: config
               mountPath: /config
               readOnly: true
+        {{- if eq (include "nvr.live.cameraMetricsEnabled" $) "true" }}
+        - name: camera-metrics
+          image: "{{ $live.relay.cameraMetrics.image.repository }}:{{ $live.relay.cameraMetrics.image.tag }}"
+          imagePullPolicy: {{ $live.relay.cameraMetrics.image.pullPolicy }}
+          command: ["/bin/sh", "/config/camera-metrics.sh"]
+          env:
+            - name: RELAY_METRICS_URL
+              value: "http://127.0.0.1:{{ int $live.relay.metricsPort }}/metrics"
+            - name: MQTT_HOST
+              value: "{{ .Values.defaults.mqtt.broker }}"
+            - name: MQTT_PORT
+              value: "{{ .Values.defaults.mqtt.port }}"
+            - name: MQTT_TOPIC
+              value: "toe/state/{{ $relay }}/cameras"
+            - name: INTERVAL_SEC
+              value: "{{ $live.relay.cameraMetrics.intervalSec }}"
+            - name: CAMERA_PATHS
+              value: "{{ include "nvr.live.relayCameraPaths" $ }}"
+          resources:
+            {{- toYaml $live.relay.cameraMetrics.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65534
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+        {{- end }}
       volumes:
         - name: config
           configMap:
