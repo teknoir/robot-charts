@@ -1,5 +1,11 @@
 {{- range .Values.instances }}
+{{- if eq (include "nvr.live.isRelay" (dict "instance" .)) "false" }}
 * A Teknoir AI NVR is installed in the namespace: {{ $.Release.Namespace }} as {{ .name }}
+{{- end }}
+{{- end }}
+{{- $relayCameras := include "nvr.live.relayCameraPaths" $ }}
+{{- if $relayCameras }}
+* Relay-only cameras (no NVR pod): {{ $relayCameras }}
 {{- end }}
 {{- if eq (include "nvr.live.anyEnabled" $) "true" }}
 {{- $relay := include "nvr.live.relayName" $ }}

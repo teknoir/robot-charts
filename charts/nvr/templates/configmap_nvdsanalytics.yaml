@@ -1,4 +1,5 @@
 {{- range .Values.instances }}
+{{- if eq (include "nvr.live.isRelay" (dict "instance" .)) "false" }}
 {{- if (default $.Values.defaults.nvdsanalytics.enabled (default (dict "enabled" $.Values.defaults.nvdsanalytics.enabled) .nvdsanalytics).enabled) }}
 ---
 apiVersion: v1
@@ -14,4 +15,5 @@ data:
   config_nvdsanalytics.{{- default "txt" (default $.Values.defaults.nvdsanalytics.configFormat (default (dict "configFormat" $.Values.defaults.nvdsanalytics.configFormat) .nvdsanalytics).configFormat) }}: |
     {{- tpl (default $.Values.defaults.nvdsanalytics.config (default (dict "config" $.Values.defaults.nvdsanalytics.config) .nvdsanalytics).config) . | nindent 4 }}
 {{- end -}}
+{{- end }}
 {{- end }}
