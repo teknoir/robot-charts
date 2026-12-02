@@ -213,6 +213,8 @@ live:
     cameraMetrics:
       # Publish camera_up for the relay-only cameras to the local MQTT broker (the platform lists cameras from it).
       enabled: true
+      # Seconds between reports: a whole number from 1 to 89 (the platform drops a camera series 90 s after its last
+      # report). Any other value falls back to 10.
       intervalSec: 10
       image:
         repository: docker.io/library/eclipse-mosquitto

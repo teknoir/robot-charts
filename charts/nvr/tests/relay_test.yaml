@@ -430,3 +430,251 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "nvr: live path shared-01 is used by instances cam-a and cam-b"
+
+  # 11. The source must be a URL both mediamtx and the relay accept; anything else fails without echoing the URL.
+  - it: fails the render on a source with a fragment marker
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://user:p#w@h/s"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live.source must be an rtsp:// or rtsps:// URL"
+
+  - it: fails the render on a source with a space
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://user:p w@h/s"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live.source must be an rtsp:// or rtsps:// URL"
+
+  - it: fails the render on a percent sign that is not a percent-escape
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://user:p%w@h/s"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live.source must be an rtsp:// or rtsps:// URL"
+
+  - it: fails the render on a source with no host
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live.source must be an rtsp:// or rtsps:// URL"
+
+  - it: fails the render on a source with a trailing newline
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://h/s\n"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nvr: instance cam-a: live.source must be an rtsp:// or rtsps:// URL"
+
+  - it: renders a source with a percent-encoded password
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://user:p%40w@h/s"
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: "rtsp://user:p%40w@h/s"'
+
+  - it: renders a source with an at sign in the host part and a query
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://u:p@w@h/s?x=1&y=2"
+    asserts:
+      - matchRegex:
+          path: data["mediamtx.yml"]
+          pattern: 'cam-a:\n\s+source: "rtsp://u:p@w@h/s\?x=1&y=2"'
+
+  # 12. A cameraMetrics value that is not a map means off; it must not break the render.
+  - it: renders no sidecar when cameraMetrics is false
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: false
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no script when cameraMetrics is false
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: false
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - notExists:
+          path: data["camera-metrics.sh"]
+
+  - it: renders no sidecar when cameraMetrics is null
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: null
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no script when cameraMetrics is null
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: null
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - notExists:
+          path: data["camera-metrics.sh"]
+
+  - it: renders no sidecar for NVR instances when cameraMetrics is false
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: false
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no script for NVR instances when cameraMetrics is false
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: false
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - notExists:
+          path: data["camera-metrics.sh"]
+
+  - it: renders no sidecar for NVR instances when cameraMetrics is null
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: null
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no script for NVR instances when cameraMetrics is null
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: null
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - notExists:
+          path: data["camera-metrics.sh"]
+
+  # 13. The script guards its interval and says so when the metrics cannot be read.
+  - it: resets an unusable intervalSec in the script
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - matchRegex:
+          path: data["camera-metrics.sh"]
+          pattern: "case \\$INTERVAL in ''\\|\\*\\[!0-9\\]\\*\\|0\\) INTERVAL=10;; esac"
+
+  - it: reports a failed metrics read on stderr
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - matchRegex:
+          path: data["camera-metrics.sh"]
+          pattern: 'echo "camera-metrics: cannot read \$RELAY_METRICS_URL" >&2'
+
+  # 14. The relay reserves the path names all and all_others for its own readers.
+  - it: fails the render on a relay-only instance whose path is all
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: all
+          live:
+            source: "rtsp://192.0.2.10/a"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance all: live path "all" is reserved by the relay'
+
+  - it: fails the render on an NVR instance whose path is all_others
+    template: templates/live_service.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            path: all_others
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nvr: instance cam-a: live path "all_others" is reserved by the relay'

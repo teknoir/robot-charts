@@ -77,11 +77,15 @@ data:
     MQTT_PORT="${MQTT_PORT:-1883}"
     MQTT_TOPIC="${MQTT_TOPIC:-toe/state/relay/cameras}"
     INTERVAL="${INTERVAL_SEC:-10}"
+    case $INTERVAL in ''|*[!0-9]*|0) INTERVAL=10;; esac
     PATHS="${CAMERA_PATHS:-}"
 
     # One Metrics document per interval. Paths match [A-Za-z0-9_-], so the payload needs no JSON escaping.
     publish() {
-      body="$(wget -q -T 5 -O - "$RELAY_METRICS_URL" 2>/dev/null)" || body=""
+      if ! body="$(wget -q -T 5 -O - "$RELAY_METRICS_URL" 2>/dev/null)"; then
+        body=""
+        echo "camera-metrics: cannot read $RELAY_METRICS_URL" >&2
+      fi
       metrics=""
       for path in $PATHS; do
         up=0

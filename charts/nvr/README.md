@@ -307,8 +307,9 @@ a platform administrator today.
 
 A **relay-only camera** is an IP camera the live relay pulls directly over RTSP, with no NVR (DeepStream) pod at all. It
 lets a device without an NVIDIA GPU — a Raspberry Pi 4, arm64 — offer cameras with live video to the platform: an
-instance is relay-only when its `live` is a map with a `source` (`rtsp://` or `rtsps://`). The relay (`<release>-live`)
-then pulls that URL continuously over TCP (`rtspTransport: tcp`) and serves it as a path like any other instance:
+instance is relay-only when its `live` is a map with a non-empty `source` (`rtsp://` or `rtsps://`). The relay
+(`<release>-live`) then pulls that URL continuously over TCP (`rtspTransport: tcp`) and serves it as a path like any
+other instance:
 
 ```yaml
 live:
@@ -323,19 +324,26 @@ Rules:
 
 - A relay-only instance renders **no NVR pod**: no Deployment, no env/analytics/dewarper ConfigMap, and no UDP port in
   the relay Service (nothing sends to it). Existing NVR instances are unaffected.
-- The relay waits for the camera on demand (`sourceOnDemand: false`, so it pulls continuously), and nothing on the
-  device runs the pipeline: `live.platform` and `live.tee` are irrelevant when all live instances are relay-only —
-  an unknown `live.platform` is not even evaluated.
+- The relay pulls each relay-only camera continuously (`sourceOnDemand: false`), and nothing on the device runs the
+  pipeline: `live.platform` and `live.tee` are irrelevant when all live instances are relay-only — an unknown
+  `live.platform` is not even evaluated.
 - The relay path is the usual one: the instance's `live.path` when set, else the first `camera.peripherals` id, else the
-  instance name (see "The relay path" above). Two live instances may not share a path.
-- A live relay-only instance whose `source` is missing, not a string, or not an `rtsp://`/`rtsps://` URL fails the
+  instance name (see "The relay path" above). Two live instances may not share a path, and neither `all` nor
+  `all_others` is allowed (the relay reserves both names for its own readers).
+- The source must be an `rtsp://` or `rtsps://` URL with no spaces, control characters or `#`, and `%` only as a valid
+  percent-escape (`%` followed by two hex digits): percent-encode special characters in the user or password, e.g. `@`
+  as `%40`. A live relay-only instance whose `source` is not a string or does not follow that rule fails the
   render (`nvr: instance <instance>: live.source must be a string` / `... must be an rtsp:// or rtsps:// URL`).
+- An empty, null or missing `live.source` does not make a relay-only instance: the instance is then an ordinary NVR
+  instance (a DeepStream pod with a pipeline).
 - `live.enabled` (and its per-instance override) still decides whether an instance is live; a relay-only instance that
   is not live renders nothing at all.
 
 **Camera state:** nothing on the device runs a pipeline for these cameras, so the chart adds a `camera-metrics`
 sidecar (`live.relay.cameraMetrics`) that reads the relay `/metrics` every `intervalSec` and publishes `camera_up` per
-camera to the local MQTT broker, which is where the platform lists cameras from:
+camera to the local MQTT broker, which is where the platform lists cameras from. `intervalSec` (default `10`) must be a
+whole number of seconds from 1 to 89: the platform drops a camera series 90 s after its last report, and the script
+falls back to 10 s for any other value:
 
 - topic `toe/state/<release>-live/cameras`, QoS 0
 - payload, one metric per relay-only path in `instances` order:
@@ -345,11 +353,13 @@ camera to the local MQTT broker, which is where the platform lists cameras from:
 ```
 
 `camera_up` is `1` when the relay reports the path ready, else `0`. Set `live.relay.cameraMetrics.enabled: false` to
-turn the sidecar off; when `live.relay.metricsAllowFrom` is non-empty the sidecar also adds `127.0.0.1` to the allowed
-metrics readers.
+turn the sidecar off (any `live.relay.cameraMetrics` value that is not a map, such as `false` or `null`, also means
+off); when `live.relay.metricsAllowFrom` is non-empty the sidecar also adds `127.0.0.1` to the allowed metrics readers.
 
 **Credentials:** an RTSP URL often carries a user name and password. The source is rendered into the relay ConfigMap on
-the device, so keep real credentials out of git: set `instances[].live.source` in the per-robot override.
+the device, so keep real credentials out of git: set `instances[].live.source` in the per-robot override. The pod's
+`checksum/config` annotation is a sha256 over the relay config, so anyone who can read the Deployment could test
+guesses of a weak camera password offline: use a strong camera password.
 
 ## Adding the repository
 

@@ -61,8 +61,9 @@ Context: dict "root" $ "instance" <instance> "index" <int>.
 Relay path (camera id in the platform) of one instance: its live.path when set and non-empty, else the id of the first
 entry of its own camera.peripherals, else the instance name. The defaults' peripherals are not used: device-controller
 derives the same path from the instance alone (plans/nvr-webrtc-cloud-design.md, "nvr-helm"). The path must be a
-string matching ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ so the cloud can address <device>/<path>; quote a numeric id.
-Context: dict "root" $ "inst" <instance>.
+string matching ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ so the cloud can address <device>/<path>; quote a numeric id. The relay
+reserves the path names "all" and "all_others" for its own readers, so neither is allowed. Context: dict "root" $ "inst"
+<instance>.
 */}}
 {{- define "nvr.live.instancePath" -}}
 {{- $inst := .inst -}}
@@ -92,6 +93,9 @@ Context: dict "root" $ "inst" <instance>.
 {{- end -}}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$" $path) -}}
 {{- fail (printf "nvr: instance %s: live path \"%s\" must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$" $inst.name $path) -}}
+{{- end -}}
+{{- if or (eq $path "all") (eq $path "all_others") -}}
+{{- fail (printf "nvr: instance %s: live path \"%s\" is reserved by the relay" $inst.name $path) -}}
 {{- end -}}
 {{- $path -}}
 {{- end -}}
@@ -141,7 +145,10 @@ Fails the render when two live instances share a relay path. Context: root ($). 
 {{- end -}}
 
 {{/*
-Fails the render when a live relay-only instance has no usable live.source: it must be an rtsp:// or rtsps:// URL.
+Fails the render when a live relay-only instance has no usable live.source. mediamtx refuses a source it cannot parse
+and echoes it, password included, into the pod log, so the source must BOTH match
+  ^rtsps?://[^\x00-\x20\x7f#/?]+([/?][^\x00-\x20\x7f#]*)?$   (no spaces, control characters, '#' or '?', '/' in the host)
+and contain no '%' that is not a valid percent-escape (two hex digits). The fail messages never include the source.
 Context: root ($). Prints nothing on success.
 */}}
 {{- define "nvr.live.validateSources" -}}
@@ -151,7 +158,7 @@ Context: root ($). Prints nothing on success.
 {{- if not (kindIs "string" $source) -}}
 {{- fail (printf "nvr: instance %s: live.source must be a string" $inst.name) -}}
 {{- end -}}
-{{- if not (or (hasPrefix "rtsp://" $source) (hasPrefix "rtsps://" $source)) -}}
+{{- if or (not (regexMatch "^rtsps?://[^\\x00-\\x20\\x7f#/?]+([/?][^\\x00-\\x20\\x7f#]*)?$" $source)) (regexMatch "%([^0-9A-Fa-f]|[0-9A-Fa-f]([^0-9A-Fa-f]|$)|$)" $source) -}}
 {{- fail (printf "nvr: instance %s: live.source must be an rtsp:// or rtsps:// URL" $inst.name) -}}
 {{- end -}}
 {{- end -}}
@@ -159,12 +166,13 @@ Context: root ($). Prints nothing on success.
 {{- end -}}
 
 {{/*
-Whether the camera metrics sidecar renders: live.relay.cameraMetrics.enabled and at least one live relay-only instance.
-Context: root ($).
+Whether the camera metrics sidecar renders: live.relay.cameraMetrics is a map with enabled true and there is at least
+one live relay-only instance. Any other cameraMetrics value (false, null) means off. Context: root ($).
 */}}
 {{- define "nvr.live.cameraMetricsEnabled" -}}
+{{- $cm := .Values.live.relay.cameraMetrics -}}
 {{- $enabled := false -}}
-{{- if .Values.live.relay.cameraMetrics.enabled -}}
+{{- if and (kindIs "map" $cm) $cm.enabled -}}
 {{- range $i, $inst := .Values.instances -}}
 {{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
 {{- $enabled = true -}}
@@ -175,7 +183,8 @@ Context: root ($).
 {{- end -}}
 
 {{/*
-Relay paths of the live relay-only instances, separated by single spaces, in `instances` order. Context: root ($).
+Relay paths of the live (live.enabled) relay-only instances, separated by single spaces, in `instances` order; the same
+set the relay serves and the camera-metrics sidecar reports. Context: root ($).
 */}}
 {{- define "nvr.live.relayCameraPaths" -}}
 {{- $paths := list -}}
