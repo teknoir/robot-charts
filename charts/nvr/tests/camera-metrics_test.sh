@@ -4,6 +4,9 @@
 # The script is extracted from the template (no helm needed) and run for one publish() iteration with fake `wget` and
 # `mosquitto_pub` on PATH: the fake wget prints a /metrics fixture, the fake mosquitto_pub appends the -m payload to a
 # file. The published document is then checked with python3 and json.loads.
+#
+# It runs the host's sh and awk (dash/bash with gawk or mawk), not the busybox of the sidecar image; the script sticks to
+# POSIX sh and POSIX awk so both behave alike.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -163,7 +166,8 @@ check() {
 }
 
 # A relay-only camera with two reader types, an NVR camera with no readers line, a path the relay does not serve and a
-# not-ready path whose readers line carries the reader count.
+# not-ready path whose readers line carries the reader count, and cam10 (not live) whose name has cam1 as a prefix and
+# must not leak into cam1's figures.
 cat >"$tmp/metrics.txt" <<'EOF'
 paths{name="cam1",state="ready"} 1
 paths_readers{name="cam1",readerType="rtspSession",state="ready"} 1
@@ -172,7 +176,11 @@ paths_inbound_bytes{name="cam1",state="ready"} 493466
 paths_outbound_bytes{name="cam1",state="ready"} 1158309
 paths{name="cam2",state="ready"} 1
 paths{name="cam4",state="notReady"} 1
-paths_readers{name="cam4",readerType="rtspSession",state="notReady"} 0
+paths_readers{name="cam4",readerType="rtspSession",state="notReady"} 4
+paths{name="cam10",state="ready"} 1
+paths_readers{name="cam10",readerType="webRTCSession",state="ready"} 9
+paths_inbound_bytes{name="cam10",state="ready"} 111
+paths_outbound_bytes{name="cam10",state="ready"} 222
 paths{name="cam5",state="notReady"} 1
 EOF
 : >"$tmp/empty.txt"
@@ -189,7 +197,8 @@ check \
   "present:camera_live_readers/cam2=0" \
   "absent:camera_live_bytes_sent_total/cam2" \
   "absent:camera_live_bytes_received_total/cam2" \
-  "present:camera_live_readers/cam4=0" \
+  "present:camera_live_readers/cam4=4" \
+  "absent:camera_live_readers/cam10" \
   "absent:camera_live_readers/cam3" \
   "absent:camera_live_bytes_sent_total/cam3" \
   "absent:camera_up/cam2" \

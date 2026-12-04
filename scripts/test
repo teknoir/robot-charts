@@ -46,6 +46,7 @@ if (( shell_total )); then
   echo "$shell_total chart test script(s): $((shell_total - shell_failed)) ok, $shell_failed failed"
 fi
 
+status_before_check=$status
 base="${GITHUB_BASE_REF:-main}"
 if [[ "${CI:-}" == "true" ]]; then
   # A PR checkout is shallow and has the PR branch only: make the base and
@@ -66,7 +67,7 @@ elif git rev-parse --verify --quiet refs/remotes/origin/gh-pages >/dev/null; the
 else
   echo "scripts/test: origin/gh-pages not found locally; skipping the chart version check (unit tests still ran)" >&2
 fi
-check_status=$status
+check_status=$(( status != status_before_check ? 1 : 0 ))
 
 if (( quiet )); then
   ran="$(grep -E '^Ran [0-9]+ test' "$log" | tail -n 1 || true)"
