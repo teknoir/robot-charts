@@ -289,7 +289,8 @@ The chart gives such an instance these environment variables (older images ignor
 - `LIVE_IDLE_FPS`, `LIVE_IDLE_AFTER_SEC`, `LIVE_POLL_SEC`: from `live.onDemand`
 
 The relay allows `api` only from localhost and reads of `/metrics` from `live.relay.metricsAllowFrom` (`[]`, any source in
-the cluster).
+the cluster). With `live.relay.cameraMetrics` (the default) the `camera-metrics` sidecar also reports the live readers
+and bytes of every live camera to the platform (see "Camera state" below).
 
 **Watching from a laptop through the platform:** the relay only listens inside the device's cluster, so forward its
 ports with `tnctl`:
@@ -340,21 +341,34 @@ Rules:
   is not live renders nothing at all.
 
 **Camera state:** nothing on the device runs a pipeline for these cameras, so the chart adds a `camera-metrics`
-sidecar (`live.relay.cameraMetrics`) that reads the relay `/metrics` every `intervalSec` and publishes `camera_up` per
-camera to the local MQTT broker, which is where the platform lists cameras from. `intervalSec` (default `10`) must be a
-whole number of seconds from 1 to 89: the platform drops a camera series 90 s after its last report, and the script
-falls back to 10 s for any other value:
+sidecar (`live.relay.cameraMetrics`) that reads the relay `/metrics` every `intervalSec` and publishes to the local MQTT
+broker, which is where the platform lists cameras from. It renders when `live.relay.cameraMetrics` is a map with
+`enabled: true` (the default) and at least one instance is live, relay-only or NVR; it then reports `camera_up` for the
+relay-only cameras and the live readers and bytes for every live camera. `intervalSec` (default `10`) must be a whole
+number of seconds from 1 to 89: the platform drops a camera series 90 s after its last report, and the script falls
+back to 10 s for any other value:
 
 - topic `toe/state/<release>-live/cameras`, QoS 0
-- payload, one metric per relay-only path in `instances` order:
+- payload, in `instances` order: one `camera_up` per relay-only path, then for every live path (relay-only and NVR) one
+  `camera_live_readers`, `camera_live_bytes_sent_total` and `camera_live_bytes_received_total`:
 
 ```json
-{"apiVersion":"teknoir.org/v1","kind":"Metrics","metadata":{"name":"RelayCameras"},"spec":{"metrics":[{"metricId":"camera_up","description":"","labels":{"camera":"<path>"},"value":1}]}}
+{"apiVersion":"teknoir.org/v1","kind":"Metrics","metadata":{"name":"RelayCameras"},"spec":{"metrics":[{"metricId":"camera_up","description":"","labels":{"camera":"<path>"},"value":1},{"metricId":"camera_live_readers","description":"","labels":{"camera":"<path>"},"value":2},{"metricId":"camera_live_bytes_sent_total","description":"","labels":{"camera":"<path>"},"value":1158309},{"metricId":"camera_live_bytes_received_total","description":"","labels":{"camera":"<path>"},"value":493466}]}}
 ```
 
-`camera_up` is `1` when the relay reports the path ready, else `0`. Set `live.relay.cameraMetrics.enabled: false` to
-turn the sidecar off (any `live.relay.cameraMetrics` value that is not a map, such as `false` or `null`, also means
-off); when `live.relay.metricsAllowFrom` is non-empty the sidecar also adds `127.0.0.1` to the allowed metrics readers.
+- `camera_up` is `1` when the relay reports the path ready, else `0` (relay-only paths only, so an NVR camera the
+  observatory pipeline already reports is not duplicated).
+- `camera_live_readers` is the number of readers of the path, summed over every reader type; it is `0` when the relay
+  serves the path but has no reader for it.
+- `camera_live_bytes_sent_total` and `camera_live_bytes_received_total` are the relay's outbound and inbound byte
+  counters for the path.
+- A live path the relay does not serve gets no live entries, and a counter the relay does not report is left out
+  rather than published as `0`. When the relay metrics cannot be read the payload holds only the `camera_up` entries,
+  all `0`.
+
+Set `live.relay.cameraMetrics.enabled: false` to turn the sidecar off (any `live.relay.cameraMetrics` value that is not
+a map, such as `false` or `null`, also means off); when `live.relay.metricsAllowFrom` is non-empty the sidecar also adds
+`127.0.0.1` to the allowed metrics readers.
 
 **Credentials:** an RTSP URL often carries a user name and password. The source is rendered into the relay ConfigMap on
 the device, so keep real credentials out of git: set `instances[].live.source` in the per-robot override. The pod's

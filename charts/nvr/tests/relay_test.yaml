@@ -298,6 +298,11 @@ tests:
             name: CAMERA_PATHS
             value: cam-a cam-b
       - equal:
+          path: spec.template.spec.containers[1].env[6]
+          value:
+            name: LIVE_PATHS
+            value: cam-a cam-b
+      - equal:
           path: spec.template.spec.containers[1].volumeMounts[0]
           value:
             name: config
@@ -354,8 +359,9 @@ tests:
       - notExists:
           path: data["camera-metrics.sh"]
 
-  # 8. NVR instances report through the observatory pipeline, so they get no sidecar.
-  - it: renders no sidecar for NVR instances only
+  # 8. NVR instances also render the sidecar (it reports their live readers and bytes); they just have no
+  # relay-only camera_up entry. Changed in 0.5.1: NVR instances only used to get no sidecar.
+  - it: renders the sidecar for NVR instances only, with no camera_up paths
     template: templates/live_deployment.yaml
     set:
       live.enabled: true
@@ -363,12 +369,27 @@ tests:
         - name: cam-a
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
     asserts:
       - lengthEqual:
           path: spec.template.spec.containers
-          count: 1
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: camera-metrics
+      - equal:
+          path: spec.template.spec.containers[1].env[5]
+          value:
+            name: CAMERA_PATHS
+            value: ""
+      - equal:
+          path: spec.template.spec.containers[1].env[6]
+          value:
+            name: LIVE_PATHS
+            value: camera-01
 
-  - it: renders no script for NVR instances only
+  - it: renders the script for NVR instances only
     template: templates/live_configmap.yaml
     set:
       live.enabled: true
@@ -377,8 +398,9 @@ tests:
           camera:
             pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
     asserts:
-      - notExists:
+      - matchRegex:
           path: data["camera-metrics.sh"]
+          pattern: 'LIVE_PATHS:-'
 
   # 9. The sidecar reads the metrics over localhost, so 127.0.0.1 is allowed when the readers are restricted.
   - it: allows 127.0.0.1 for the sidecar alongside the configured metrics sources

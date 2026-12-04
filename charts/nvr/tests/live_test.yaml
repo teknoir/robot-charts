@@ -716,7 +716,7 @@ tests:
           path: data["mediamtx.yml"]
           pattern: "ips: \\[\\]\\n\\s+permissions:\\n\\s+- action: metrics"
 
-  - it: renders the metrics sources from live.relay.metricsAllowFrom
+  - it: renders the metrics sources from live.relay.metricsAllowFrom, plus localhost for the camera-metrics sidecar
     template: templates/live_configmap.yaml
     set:
       live.enabled: true
@@ -724,7 +724,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["mediamtx.yml"]
-          pattern: "ips: \\['10\\.42\\.0\\.0/16'\\]\\n\\s+permissions:\\n\\s+- action: metrics"
+          pattern: "ips: \\['10\\.42\\.0\\.0/16', '127\\.0\\.0\\.1'\\]\\n\\s+permissions:\\n\\s+- action: metrics"
 
   # 16. The live controller reads the relay metrics and slows down while nobody watches.
   - it: points the NVR at the relay metrics and the on-demand settings for a live instance
@@ -788,3 +788,118 @@ tests:
       - equal:
           path: data.GST_PIPELINE
           value: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! nvjpegenc ! appsink sync=0 name=mqttsink src_0. ! queue ! fakesink
+
+  # 18. The camera metrics sidecar renders when any instance is live, relay-only or NVR. CAMERA_PATHS stays the
+  # relay-only cameras (camera_up); LIVE_PATHS is every live path (readers and bytes), in `instances` order.
+  - it: renders the sidecar for a live NVR instance with its path in LIVE_PATHS and an empty CAMERA_PATHS
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-01
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: camera-metrics
+      - equal:
+          path: spec.template.spec.containers[1].env[5]
+          value:
+            name: CAMERA_PATHS
+            value: ""
+      - equal:
+          path: spec.template.spec.containers[1].env[6]
+          value:
+            name: LIVE_PATHS
+            value: camera-01
+
+  - it: keeps CAMERA_PATHS relay-only and puts every live path in LIVE_PATHS for a mixed set
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          live:
+            source: "rtsp://192.0.2.10/a"
+        - name: cam-b
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-02
+        - name: cam-c
+          live:
+            path: camera-99
+            source: "rtsp://192.0.2.12/c"
+        - name: cam-d
+          live:
+            enabled: false
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+            peripherals:
+              - id: camera-04
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].env[5]
+          value:
+            name: CAMERA_PATHS
+            value: cam-a camera-99
+      - equal:
+          path: spec.template.spec.containers[1].env[6]
+          value:
+            name: LIVE_PATHS
+            value: cam-a camera-02 camera-99
+
+  - it: renders the sidecar script for a live NVR instance
+    template: templates/live_configmap.yaml
+    set:
+      live.enabled: true
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - matchRegex:
+          path: data["camera-metrics.sh"]
+          pattern: 'LIVE_PATHS:-'
+
+  - it: renders no sidecar for an NVR instance when camera metrics are disabled
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics.enabled: false
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no sidecar for an NVR instance when cameraMetrics is not a map
+    template: templates/live_deployment.yaml
+    set:
+      live.enabled: true
+      live.relay.cameraMetrics: false
+      instances:
+        - name: cam-a
+          camera:
+            pipeline: videotestsrc ! nvvideoconvert ! tee name=src_0 src_0. ! queue ! fakesink
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: renders no sidecar and no relay when camera metrics are on but no instance is live
+    template: templates/live_deployment.yaml
+    set:
+      live.relay.cameraMetrics.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
