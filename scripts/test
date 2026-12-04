@@ -31,6 +31,22 @@ status=0
 python3 -m unittest discover -s scripts -p 'test_*.py' -v || status=1
 unit_status=$status
 
+# Chart test scripts: charts/<chart>/tests/*_test.sh (bash + python3; no helm needed, they extract the script from the
+# template). Each prints its own totals.
+shell_total=0
+shell_failed=0
+for t in charts/*/tests/*_test.sh; do
+  [[ -e "$t" ]] || continue
+  shell_total=$((shell_total + 1))
+  echo "== $t =="
+  bash "$t" || { shell_failed=$((shell_failed + 1)); status=1; }
+done
+shell_status=$(( shell_failed ? 1 : 0 ))
+if (( shell_total )); then
+  echo "$shell_total chart test script(s): $((shell_total - shell_failed)) ok, $shell_failed failed"
+fi
+
+status_before_check=$status
 base="${GITHUB_BASE_REF:-main}"
 if [[ "${CI:-}" == "true" ]]; then
   # A PR checkout is shallow and has the PR branch only: make the base and
@@ -51,7 +67,7 @@ elif git rev-parse --verify --quiet refs/remotes/origin/gh-pages >/dev/null; the
 else
   echo "scripts/test: origin/gh-pages not found locally; skipping the chart version check (unit tests still ran)" >&2
 fi
-check_status=$status
+check_status=$(( status != status_before_check ? 1 : 0 ))
 
 if (( quiet )); then
   ran="$(grep -E '^Ran [0-9]+ test' "$log" | tail -n 1 || true)"
@@ -68,6 +84,10 @@ if (( quiet )); then
         echo "scripts/test: FAILED (unit tests failed${detail}${result:+, ${result}})"
         echo "unit test failures:"
         grep -E '^(FAIL|ERROR):' "$log" || true
+      fi
+      if (( shell_status != 0 )); then
+        echo "chart test script failures:"
+        grep -E '^FAIL ' "$log" | sed -n '1,40p' || true
       fi
       if (( check_status != 0 )); then
         echo "chart version check failed:"

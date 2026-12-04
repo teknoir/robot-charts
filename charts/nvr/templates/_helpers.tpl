@@ -167,16 +167,14 @@ Context: root ($). Prints nothing on success.
 
 {{/*
 Whether the camera metrics sidecar renders: live.relay.cameraMetrics is a map with enabled true and there is at least
-one live relay-only instance. Any other cameraMetrics value (false, null) means off. Context: root ($).
+one live instance, relay-only or NVR. Any other cameraMetrics value (false, null) means off. Context: root ($).
 */}}
 {{- define "nvr.live.cameraMetricsEnabled" -}}
 {{- $cm := .Values.live.relay.cameraMetrics -}}
 {{- $enabled := false -}}
 {{- if and (kindIs "map" $cm) $cm.enabled -}}
-{{- range $i, $inst := .Values.instances -}}
-{{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
+{{- if eq (include "nvr.live.anyEnabled" .) "true" -}}
 {{- $enabled = true -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $enabled -}}true{{- else -}}false{{- end -}}
@@ -190,6 +188,20 @@ set the relay serves and the camera-metrics sidecar reports. Context: root ($).
 {{- $paths := list -}}
 {{- range $i, $inst := .Values.instances -}}
 {{- if and (eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true") (eq (include "nvr.live.isRelay" (dict "instance" $inst)) "true") -}}
+{{- $paths = append $paths (include "nvr.live.instancePath" (dict "root" $ "inst" $inst)) -}}
+{{- end -}}
+{{- end -}}
+{{- join " " $paths -}}
+{{- end -}}
+
+{{/*
+Relay paths of every live (live.enabled) instance, relay-only and NVR, separated by single spaces, in `instances` order:
+the paths the camera-metrics sidecar reports readers and bytes for. Context: root ($).
+*/}}
+{{- define "nvr.live.livePaths" -}}
+{{- $paths := list -}}
+{{- range $i, $inst := .Values.instances -}}
+{{- if eq (include "nvr.live.instanceEnabled" (dict "root" $ "instance" $inst)) "true" -}}
 {{- $paths = append $paths (include "nvr.live.instancePath" (dict "root" $ "inst" $inst)) -}}
 {{- end -}}
 {{- end -}}

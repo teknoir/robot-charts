@@ -208,10 +208,12 @@ live:
     # Sources allowed to read /metrics (readers per path, used by the NVR to stream at full rate only while someone
     # watches). Empty = any source in the cluster: the data is read-only.
     metricsAllowFrom: []
-    # Relay-only cameras (instances with live.source) are pulled by the relay directly, so nothing on the device
-    # reports them to the platform; this sidecar publishes their camera_up state.
+    # The relay's /metrics is the only report for cameras nothing on the device runs a pipeline for (relay-only
+    # cameras), so this sidecar publishes camera_up for them, and the live readers and bytes sent/received for every
+    # live camera, to the local MQTT broker (the platform lists cameras from it).
     cameraMetrics:
-      # Publish camera_up for the relay-only cameras to the local MQTT broker (the platform lists cameras from it).
+      # Publish camera_up for the relay-only cameras and live readers/bytes for every live camera to the local MQTT
+      # broker. The sidecar renders when any instance is live.
       enabled: true
       # Seconds between reports: a whole number from 1 to 89 (the platform drops a camera series 90 s after its last
       # report). Any other value falls back to 10.

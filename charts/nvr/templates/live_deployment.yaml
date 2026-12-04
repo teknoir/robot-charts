@@ -102,6 +102,8 @@ spec:
               value: "{{ $live.relay.cameraMetrics.intervalSec }}"
             - name: CAMERA_PATHS
               value: "{{ include "nvr.live.relayCameraPaths" $ }}"
+            - name: LIVE_PATHS
+              value: "{{ include "nvr.live.livePaths" $ }}"
           resources:
             {{- toYaml $live.relay.cameraMetrics.resources | nindent 12 }}
           securityContext:
