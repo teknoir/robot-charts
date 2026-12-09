@@ -39,12 +39,10 @@ data:
   MQTT_TOPIC_SENSORS: "{{ default $.Values.defaults.mqtt.topicSensors (default (dict "topicSensors" $.Values.defaults.mqtt.topicSensors) .mqtt).topicSensors }}"
   MQTT_TOPIC_MEASUREMENTS: "{{ default $.Values.defaults.mqtt.topicMeasurements (default (dict "topicMeasurements" $.Values.defaults.mqtt.topicMeasurements) .mqtt).topicMeasurements }}"
   MQTT_TOPIC_TOE_STATE: "{{ default $.Values.defaults.mqtt.topicToeState (default (dict "topicToeState" $.Values.defaults.mqtt.topicToeState) .mqtt).topicToeState }}"
-  MQTT_TOPIC_TOE_EVENTS_INFERENCE: "{{ default $.Values.defaults.mqtt.topicToeEventsInference (default (dict "topicToeEventsInference" $.Values.defaults.mqtt.topicToeEventsInference) .mqtt).topicToeEventsInference }}"
   MQTT_TOPIC_TOE_EVENTS_MOVEMENTS: "{{ default $.Values.defaults.mqtt.topicToeEventsMovements (default (dict "topicToeEventsMovements" $.Values.defaults.mqtt.topicToeEventsMovements) .mqtt).topicToeEventsMovements }}"
   MQTT_TOPIC_TOE_EVENTS_ALERTS: "{{ default $.Values.defaults.mqtt.topicToeEventsAlerts (default (dict "topicToeEventsAlerts" $.Values.defaults.mqtt.topicToeEventsAlerts) .mqtt).topicToeEventsAlerts }}"
   MQTT_TOPIC_TOE_EVENTS_STALE_ALERTS: "{{ default $.Values.defaults.mqtt.topicToeEventsStaleAlerts (default (dict "topicToeEventsStaleAlerts" $.Values.defaults.mqtt.topicToeEventsStaleAlerts) .mqtt).topicToeEventsStaleAlerts }}"
   MQTT_TOPIC_TOE_EVENTS: "{{ default $.Values.defaults.mqtt.topicToeEvents (default (dict "topicToeEvents" $.Values.defaults.mqtt.topicToeEvents) .mqtt).topicToeEvents }}"
-  MQTT_TOPIC_TOE_COMMANDS: "{{ default $.Values.defaults.mqtt.topicToeCommands (default (dict "topicToeCommands" $.Values.defaults.mqtt.topicToeCommands) .mqtt).topicToeCommands }}"
   MQTT_TOPIC_TOE_FILE_COMMANDS: "{{ default $.Values.defaults.mqtt.topicToeFileCommands (default (dict "topicToeFileCommands" $.Values.defaults.mqtt.topicToeFileCommands) .mqtt).topicToeFileCommands }}"
   MQTT_TOPIC_DEVICES_ALL_EVENTS: "{{ default $.Values.defaults.mqtt.topicAllDevicesEvents (default (dict "topicAllDevicesEvents" $.Values.defaults.mqtt.topicAllDevicesEvents) .mqtt).topicAllDevicesEvents }}"
   MQTT_TOPIC_DEVICES_FILE_TRANSFERS: "{{ default $.Values.defaults.mqtt.topicFileTransfers (default (dict "topicFileTransfers" $.Values.defaults.mqtt.topicFileTransfers) .mqtt).topicFileTransfers }}"
@@ -63,7 +61,6 @@ data:
   MQTT_TOPIC_TOE_POS_EVENT_COMMANDS: "{{ default $.Values.defaults.mqtt.topicToePosEventCommands (default (dict "topicToePosEventCommands" $.Values.defaults.mqtt.topicToePosEventCommands) .mqtt).topicToePosEventCommands }}"
 
   # Frontend
-  FRONT_END_DEFAULT_INTERVAL: "{{ default $.Values.defaults.fe.frontEndDefaultInterval (default (dict "frontEndDefaultInterval" $.Values.defaults.fe.frontEndDefaultInterval) .fe).frontEndDefaultInterval }}"
 
   # Historian
   HISTORIAN_BASE_URL: "{{ default $.Values.defaults.historian.apiUrl (default (dict "apiUrl" $.Values.defaults.historian.apiUrl) .historian).apiUrl }}"

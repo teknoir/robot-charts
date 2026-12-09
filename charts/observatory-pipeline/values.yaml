@@ -95,12 +95,10 @@ defaults:
     topicSensors: "events/sensors"
     topicMeasurements: "events/measurements"
     topicToeState: "toe/state"
-    topicToeEventsInference: "toe/events/inference"
     topicToeEventsMovements: "toe/events/movements"
     topicToeEventsAlerts: "toe/events/alerts"
     topicToeEventsStaleAlerts: "toe/events/stale-alerts"
     topicToeEvents: "toe/events"
-    topicToeCommands: "toe/commands/framerates"
     topicToeFileCommands: "toe/commands/file"
     topicAllDevicesEvents: "/devices/+/events"
     topicFileTransfers: "/devices/+/events/file/+"
@@ -124,8 +122,6 @@ defaults:
     requests:
       cpu: 100m
       memory: 128Mi
-  fe:
-    frontEndDefaultInterval: 60 # seconds
   historian:
     apiUrl: "http://historian-api:8000"
     recordDetectionsInterval: 333 # milliseconds
@@ -257,3 +253,18 @@ defaults:
   roiConfig:
     path: "/data/roi-config/roi-config.yaml"
     testMode: false
+
+# SeaweedFS (subchart): the snapshot cache, 1 h TTL. Volumes of 100 MB, and no fixed
+# volume count: with a fixed -volume.max every slot filled up with 1 GB TTL volumes and the
+# filer refused all writes ("No writable volumes"), so no movement or alert left the robot.
+# maxVolumes is the string "0" on purpose: the seaweedfs chart drops -volume.max for a
+# numeric 0 (and weed then uses its default of 8); "0" renders -volume.max=0, which sizes
+# the count from the free disk space.
+seaweedfs:
+  master:
+    volumeSizeLimitMB: 100
+  volume:
+    dataDirs:
+      - name: data
+        type: hostPath
+        maxVolumes: "0"
